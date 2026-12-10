@@ -1,5 +1,5 @@
 /*
-  MAPLESS CANE - ESP32-S3 FULL HARDWARE v4
+  MAPLESS CANE - ESP32-S3 HARDWARE COMPLETO V12 integrada
   =========================================
 
   Distribución:
@@ -45,8 +45,9 @@
     (< 40 cm, configurable), se emite un doble pulso UNA VEZ.
     No vuelve a avisar hasta que el lado queda libre (> 55 cm, configurable).
 
-  - Los eventos hápticos semánticos de Raspberry (giro, obstáculo durante
-    evasión, fin de maniobra) también se van notificando.
+  - Los eventos hápticos semánticos de Raspberry (giro, fin de maniobra,
+    localización perdida y peligro) también se notifican. Los códigos 3 y 4
+    se conservan en el protocolo, pero ROS no los emite en modo normal.
 
   Protocolo serie ESP32 -> Raspberry:
     TEL2,seq,uptime_ms,
@@ -55,6 +56,7 @@
          button_left,button_right,imu_valid,
          ax,ay,az,gx,gy,gz,
          servo_us,haptic
+    IMU1,seq,uptime_us,valid,ax,ay,az,gx,gy,gz (100 Hz nominales)
 
   Unidades IMU:
     aceleración: m/s^2
@@ -69,9 +71,9 @@
 
   Servo calibrado para el rango final de dirección:
     -0.50 rad -> 1500 us
-    -0.25 rad -> 1750 us
-     0.00 rad -> 2000 us
-    +0.25 rad -> 2250 us
+    -0.25 rad -> 1790 us
+     0.00 rad -> 2080 us
+    +0.25 rad -> 2290 us
     +0.50 rad -> 2500 us
 
   IMPORTANTE:
@@ -81,6 +83,11 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <ESP32Servo.h>
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <freertos/semphr.h>
+#include <freertos/queue.h>
 
 // -----------------------------------------------------------------------------
 // Pines
@@ -130,14 +137,16 @@ static constexpr float MAX_STEER_RAD = 0.50f;
 static constexpr float SERVO_DIRECTION = 1.0f;
 
 // -----------------------------------------------------------------------------
-// Timings
+// Temporizaciones
 // -----------------------------------------------------------------------------
 static constexpr uint32_t COMMAND_WATCHDOG_MS = 1000;
 static constexpr uint32_t TELEMETRY_PERIOD_MS = 80;
+// VIO: adquisición independiente de la IMU a 100 Hz nominales.
+static constexpr uint32_t IMU_PERIOD_MS = 10;
 static constexpr uint32_t BUTTON_DEBOUNCE_MS = 20;
 static constexpr uint32_t ULTRASONIC_TIMEOUT_US = 18000;
 
-// HC-SR04 usable range for this project.
+// Rango útil del HC-SR04 para este proyecto.
 static constexpr uint16_t ULTRASONIC_MIN_MM = 50;
 static constexpr uint16_t ULTRASONIC_MAX_MM = 2800;
 
@@ -240,6 +249,30 @@ static RangeReading usLeft  {0, false};
 static RangeReading usUpper {0, false};
 static RangeReading usRight {0, false};
 static ImuReading imu {false, 0, 0, 0, 0, 0, 0};
+// La tarea IMU es la única propietaria de Wire una vez iniciada.
+// TEL2 conserva una copia de la última medida, sin competir por I2C.
+static ImuReading imuLatest {false, 0, 0, 0, 0, 0, 0};
+static portMUX_TYPE imuMux = portMUX_INITIALIZER_UNLOCKED;
+static SemaphoreHandle_t serialTxMutex = nullptr;
+static bool imuTaskStarted = false;
+struct ImuPacket {
+  uint32_t seq;
+  int64_t stampUs;
+  ImuReading reading;
+};
+// Buzón de una muestra: si USB se retrasa, prevalece la muestra más reciente.
+static QueueHandle_t imuTxQueue = nullptr;
+
+// Evita que dos tareas intercalen caracteres de una trama serie.
+// El mutex no protege lecturas serie ni operaciones I2C.
+class SerialFrameGuard {
+ public:
+  SerialFrameGuard() : locked(!serialTxMutex || xSemaphoreTake(serialTxMutex, 1) == pdTRUE) {}
+  ~SerialFrameGuard() { if (locked && serialTxMutex) xSemaphoreGive(serialTxMutex); }
+  bool acquired() const { return locked; }
+ private:
+  bool locked;
+};
 
 static uint32_t telemetrySeq = 0;
 static uint32_t lastTelemetryMs = 0;
@@ -1372,6 +1405,8 @@ static void printMpuConfigStatus(
   uint8_t accelConfigValue,
   bool configOk
 ) {
+  SerialFrameGuard guard;
+  if (!guard.acquired()) return;
   Serial.print("INFO,MPU_CONFIG,");
   Serial.print(tag);
   Serial.print(",READ_OK=");
@@ -1448,10 +1483,15 @@ static bool configureAndVerifyMpu6050(
       );
 
     if (printEveryAttempt || configOk || attempt == MPU_CONFIG_MAX_ATTEMPTS) {
-      Serial.print("INFO,MPU_CONFIG_ATTEMPT=");
-      Serial.print(attempt);
-      Serial.print(",WRITE_OK=");
-      Serial.println(writeOk ? 1 : 0);
+      {
+        SerialFrameGuard guard;
+        if (guard.acquired()) {
+          Serial.print("INFO,MPU_CONFIG_ATTEMPT=");
+          Serial.print(attempt);
+          Serial.print(",WRITE_OK=");
+          Serial.println(writeOk ? 1 : 0);
+        }
+      }
 
       printMpuConfigStatus(
         configOk ? "VERIFIED" : "INVALID",
@@ -1533,11 +1573,16 @@ static bool checkAndRecoverMpuConfig(
 
   mpuConfigValid = false;
 
-  Serial.println("WARN,MPU_CONFIG_LOST,RECONFIGURING");
+  { SerialFrameGuard guard; if (guard.acquired()) Serial.println("WARN,MPU_CONFIG_LOST,RECONFIGURING"); }
   const bool recovered = configureAndVerifyMpu6050(false);
 
-  Serial.print("INFO,MPU_RECOVERY,OK=");
-  Serial.println(recovered ? 1 : 0);
+  {
+    SerialFrameGuard guard;
+    if (guard.acquired()) {
+      Serial.print("INFO,MPU_RECOVERY,OK=");
+      Serial.println(recovered ? 1 : 0);
+    }
+  }
 
   return recovered;
 }
@@ -1674,6 +1719,8 @@ static void processCommandLine(
   writeSteeringRadians(requestedSteerRad);
 
   // ACK útil para prueba directa desde el Monitor Serie.
+  SerialFrameGuard guard;
+  if (!guard.acquired()) return;  // solo se omite el ACK, no el comando ya aplicado
   Serial.print("ACK,CMD,seq=");
   Serial.print(seq);
   Serial.print(",steer=");
@@ -1743,6 +1790,8 @@ static void sendTelemetry(
   uint32_t nowMs
 ) {
   ++telemetrySeq;
+  SerialFrameGuard guard;
+  if (!guard.acquired()) return;  // no retrasar el bucle de seguridad por IMU1
 
   // El HC-SR04 superior NO forma parte de esta trama.
   Serial.print("TEL2,");
@@ -1790,7 +1839,54 @@ static void sendTelemetry(
 }
 
 // -----------------------------------------------------------------------------
-// Setup / loop
+// VIO: tarea inercial independiente de pulseIn() y de la telemetría TEL2.
+// La marca temporal es el punto medio de la lectura I2C (no el instante exacto
+// de conversión interna del MPU). esp_timer_get_time() evita rollover de micros().
+// Si TX está ocupado se descarta la muestra; el salto de secuencia lo evidencia.
+// No se acumulan muestras viejas ni se intenta recuperar ciclos perdidos.
+// -----------------------------------------------------------------------------
+static void imuAcquisitionTask(void *) {
+  const TickType_t period = pdMS_TO_TICKS(IMU_PERIOD_MS) > 0 ? pdMS_TO_TICKS(IMU_PERIOD_MS) : 1;
+  TickType_t wake = xTaskGetTickCount();
+  uint32_t seq = 0;
+  for (;;) {
+    ImuReading reading {false, 0, 0, 0, 0, 0, 0};
+    const bool configured = checkAndRecoverMpuConfig(millis());
+    const int64_t startUs = esp_timer_get_time();
+    if (configured) reading = readMpu6050();
+    const int64_t stampUs = startUs + (esp_timer_get_time() - startUs) / 2;
+    portENTER_CRITICAL(&imuMux);
+    imuLatest = reading;
+    portEXIT_CRITICAL(&imuMux);
+    const ImuPacket packet {++seq, stampUs, reading};
+    xQueueOverwrite(imuTxQueue, &packet);
+    if ((TickType_t)(xTaskGetTickCount() - wake) >= period) wake = xTaskGetTickCount();
+    vTaskDelayUntil(&wake, period);
+  }
+}
+
+// La escritura USB se hace fuera de la tarea de adquisición. El buzón
+// no bloquea la lectura I2C, incluso si Raspberry deja de leer el puerto.
+static void imuTransmitTask(void *) {
+  ImuPacket packet;
+  for (;;) {
+    if (xQueueReceive(imuTxQueue, &packet, portMAX_DELAY) != pdTRUE) continue;
+    if (esp_timer_get_time() - packet.stampUs > 50000) continue;
+    const ImuReading &reading = packet.reading;
+    char line[160];
+    const int n = snprintf(line, sizeof(line),
+      "IMU1,%lu,%lld,%d,%.4f,%.4f,%.4f,%.5f,%.5f,%.5f\n",
+      (unsigned long)packet.seq, (long long)packet.stampUs, reading.valid ? 1 : 0,
+      reading.ax, reading.ay, reading.az, reading.gx, reading.gy, reading.gz);
+    if (n > 0 && n < (int)sizeof(line) && xSemaphoreTake(serialTxMutex, 0) == pdTRUE) {
+      Serial.write(reinterpret_cast<const uint8_t *>(line), (size_t)n);
+      xSemaphoreGive(serialTxMutex);
+    }
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Inicialización y bucle principal
 // -----------------------------------------------------------------------------
 void setup() {
   Serial.begin(115200);
@@ -1870,6 +1966,20 @@ void setup() {
   Serial.print("INFO,MAPLESS_CANE_FULL_READY,IMU=");
   Serial.println(imuStarted ? 1 : 0);
 
+  // Iniciar después de los mensajes de arranque y de configurar el MPU.
+  serialTxMutex = xSemaphoreCreateMutex();
+  imuTxQueue = xQueueCreate(1, sizeof(ImuPacket));
+  TaskHandle_t txTask = nullptr;
+  if (serialTxMutex && imuTxQueue &&
+      xTaskCreate(imuTransmitTask, "imuTX", 4096, nullptr, 1, &txTask) == pdPASS) {
+    imuTaskStarted = xTaskCreate(imuAcquisitionTask, "imu100Hz", 6144, nullptr, 1, nullptr) == pdPASS;
+  }
+  if (!imuTaskStarted) {
+    if (txTask) vTaskDelete(txTask);
+    if (imuTxQueue) { vQueueDelete(imuTxQueue); imuTxQueue = nullptr; }
+    if (serialTxMutex) { vSemaphoreDelete(serialTxMutex); serialTxMutex = nullptr; }
+    Serial.println("WARN,IMU_TASK_FAILED,LEGACY_TEL2");
+  }
   lastTelemetryMs = millis();
 }
 
@@ -1896,16 +2006,25 @@ void loop() {
     // Aplicar inmediatamente cualquier nuevo evento local superior/lateral.
     updateHaptics(millis());
 
-    // Verifica periódicamente que las escalas del MPU sigan siendo las
-    // esperadas. Si no lo son, intenta recuperarlas antes de aceptar datos.
-    if (checkAndRecoverMpuConfig(millis())) {
-      imu = readMpu6050();
+    if (imuTaskStarted) {
+      // Copia coherente de los seis canales; TEL2 sigue siendo compatible.
+      portENTER_CRITICAL(&imuMux);
+      imu = imuLatest;
+      portEXIT_CRITICAL(&imuMux);
     } else {
-      imu = ImuReading {
-        false,
-        0, 0, 0,
-        0, 0, 0
-      };
+      // Respaldo original si no pudo crearse la tarea independiente.
+      // Verifica periódicamente que las escalas del MPU sigan siendo las
+      // esperadas. Si no lo son, intenta recuperarlas antes de aceptar datos.
+      if (checkAndRecoverMpuConfig(millis())) {
+        imu = readMpu6050();
+      } else {
+        imu = ImuReading {
+          false,
+          0, 0, 0,
+          0, 0, 0
+        };
+      }
+
     }
 
     // Los botones se actualizan otra vez por si las lecturas ultrasónicas
