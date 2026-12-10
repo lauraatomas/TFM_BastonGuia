@@ -1,0 +1,2278 @@
+<?xml version="1.0" ?>
+<sdf version="1.8">
+  <world name="urban_sidewalk_world">
+
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <plugin filename="gz-sim-apply-link-wrench-system" name="gz::sim::systems::ApplyLinkWrench"/>
+
+    <light name="sun" type="directional">
+      <pose>0 0 25 0 0 0</pose>
+      <cast_shadows>false</cast_shadows>
+      <intensity>1.0</intensity>
+      <direction>-0.4 0.2 -0.9</direction>
+    </light>
+
+    <!-- ========================================================= -->
+    <!-- MUNDO DE PRUEBA: ACERA EN L CON GIRO OBLIGADO A DERECHA -->
+    <!-- Spawn recomendado del robot: x=-13, y=3.7, z=0.25, yaw=0 -->
+    <!-- Trayectoria esperada: recto por la acera superior y, al llegar -->
+    <!-- al final, girar 90 grados a la derecha hacia y negativa. -->
+    <!-- Se mantiene la escala del mundo anterior: carretera 4.2 m, -->
+    <!-- aceras de 2.4 m, altura de acera 0.18 m y bordillo 0.28 m. -->
+    <!-- ========================================================= -->
+
+    <!-- PLANO BASE -->
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><plane><normal>0 0 1</normal><size>90 90</size></plane></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><plane><normal>0 0 1</normal><size>90 90</size></plane></geometry>
+          <material><ambient>0.35 0.45 0.35 1</ambient><diffuse>0.4 0.5 0.4 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- CARRETERA PRINCIPAL HORIZONTAL -->
+    
+    <model name="road_main_horizontal">
+      <static>true</static>
+      <pose>0 0 0.01 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>32 4.2 0.02</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>32 4.2 0.02</size></box></geometry>
+          <material><ambient>0.12 0.12 0.12 1</ambient><diffuse>0.12 0.12 0.12 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- CARRETERA SECUNDARIA VERTICAL A LA DERECHA: crea una esquina urbana realista -->
+    
+    <model name="road_secondary_vertical">
+      <static>true</static>
+      <pose>12.05 -2.0 0.011 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>4.2 18 0.02</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>4.2 18 0.02</size></box></geometry>
+          <material><ambient>0.12 0.12 0.12 1</ambient><diffuse>0.12 0.12 0.12 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    
+    <model name="lane_mark_h_1">
+      <static>true</static>
+      <pose>-12 0 0.035 0 0 0</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.0 0.10 0.01</size></box></geometry>
+          <material><ambient>1 0.95 0.2 1</ambient><diffuse>1 0.95 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="lane_mark_h_2">
+      <static>true</static>
+      <pose>-8 0 0.035 0 0 0</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.0 0.10 0.01</size></box></geometry>
+          <material><ambient>1 0.95 0.2 1</ambient><diffuse>1 0.95 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="lane_mark_h_3">
+      <static>true</static>
+      <pose>-4 0 0.035 0 0 0</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.0 0.10 0.01</size></box></geometry>
+          <material><ambient>1 0.95 0.2 1</ambient><diffuse>1 0.95 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="lane_mark_h_4">
+      <static>true</static>
+      <pose>0 0 0.035 0 0 0</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.0 0.10 0.01</size></box></geometry>
+          <material><ambient>1 0.95 0.2 1</ambient><diffuse>1 0.95 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="lane_mark_h_5">
+      <static>true</static>
+      <pose>4 0 0.035 0 0 0</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.0 0.10 0.01</size></box></geometry>
+          <material><ambient>1 0.95 0.2 1</ambient><diffuse>1 0.95 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="lane_mark_h_6">
+      <static>true</static>
+      <pose>8 0 0.035 0 0 0</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.0 0.10 0.01</size></box></geometry>
+          <material><ambient>1 0.95 0.2 1</ambient><diffuse>1 0.95 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="lane_mark_h_7">
+      <static>true</static>
+      <pose>12 0 0.035 0 0 0</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.0 0.10 0.01</size></box></geometry>
+          <material><ambient>1 0.95 0.2 1</ambient><diffuse>1 0.95 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="lane_mark_v_1">
+      <static>true</static>
+      <pose>12.05 1.5 0.035 0 0 1.5708</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.0 0.10 0.01</size></box></geometry>
+          <material><ambient>1 0.95 0.2 1</ambient><diffuse>1 0.95 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="lane_mark_v_2">
+      <static>true</static>
+      <pose>12.05 -2.5 0.035 0 0 1.5708</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.0 0.10 0.01</size></box></geometry>
+          <material><ambient>1 0.95 0.2 1</ambient><diffuse>1 0.95 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="lane_mark_v_3">
+      <static>true</static>
+      <pose>12.05 -6.5 0.035 0 0 1.5708</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.0 0.10 0.01</size></box></geometry>
+          <material><ambient>1 0.95 0.2 1</ambient><diffuse>1 0.95 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ACERA SUPERIOR RECTA: igual que la original, pero termina en la esquina -->
+    
+    <model name="sidewalk_top_straight_before_turn">
+      <static>true</static>
+      <pose>-3.2 3.65 0.09 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>23.6 2.4 0.18</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>23.6 2.4 0.18</size></box></geometry>
+          <material><ambient>0.72 0.72 0.72 1</ambient><diffuse>0.72 0.72 0.72 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ACERA VERTICAL DESPUÉS DEL GIRO: continuación peatonal hacia la derecha del usuario -->
+    
+    <model name="sidewalk_after_right_turn">
+      <static>true</static>
+      <pose>8.65 -1.1 0.09 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>2.4 12.0 0.18</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>2.4 12.0 0.18</size></box></geometry>
+          <material><ambient>0.72 0.72 0.72 1</ambient><diffuse>0.72 0.72 0.72 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Esquina cuadrada de unión para evitar huecos entre las dos aceras -->
+    
+    <model name="sidewalk_corner_square">
+      <static>true</static>
+      <pose>8.65 3.65 0.09 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>2.4 2.4 0.19</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>2.4 2.4 0.19</size></box></geometry>
+          <material><ambient>0.74 0.74 0.74 1</ambient><diffuse>0.74 0.74 0.74 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- BORDILLOS / ESCALONCITOS DE SEGURIDAD -->
+    <!-- Bordillo entre acera superior y carretera principal. Evita que el robot caiga a la carretera. -->
+    
+    <model name="curb_top_before_turn">
+      <static>true</static>
+      <pose>-3.875 2.55 0.14 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>22.25 0.18 0.28</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>22.25 0.18 0.28</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Bordillo en el tramo vertical: separa la acera de la carretera secundaria. -->
+    
+    <model name="curb_after_turn_road_side">
+      <static>true</static>
+      <pose>9.85 -1.1 0.14 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>0.18 12.0 0.28</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.18 12.0 0.28</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Bordillo corto en la esquina para que, si intenta seguir recto, note el límite de la acera. -->
+    
+    <model name="curb_dead_end_front">
+      <static>true</static>
+      <pose>10.00 3.65 0.14 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>0.20 2.4 0.28</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.20 2.4 0.28</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- En la esquina se deja hueco sin bordillo para permitir el giro real de la acera. -->
+
+    <!-- FACHADAS / EDIFICIOS: generan una calle y obligan a girar -->
+    
+    <model name="building_top_left_1">
+      <static>true</static>
+      <pose>-11.0 5.75 1.6 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>10.0 1.8 3.2</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>8.0 1.8 3.2</size></box></geometry>
+          <material><ambient>0.75 0.65 0.55 1</ambient><diffuse>0.75 0.65 0.55 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="building_top_left_2">
+      <static>true</static>
+      <pose>-3.5 5.75 1.8 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>10.0 1.8 3.6</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>7.0 1.8 3.6</size></box></geometry>
+          <material><ambient>0.72 0.72 0.58 1</ambient><diffuse>0.72 0.72 0.58 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="building_top_left_3">
+      <static>true</static>
+      <pose>3.5 5.75 1.8 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>10.0 1.8 3.6</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>12.0 1.8 3.6</size></box></geometry>
+          <material><ambient>0.72 0.72 0.58 1</ambient><diffuse>0.72 0.72 0.58 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="building_corner_block_forward">
+      <static>true</static>
+      <pose>10.95 3.65 1.8 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>1.9 2.4 3.6</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>1.9 2.4 3.6</size></box></geometry>
+          <material><ambient>0.70 0.60 0.70 1</ambient><diffuse>0.70 0.60 0.70 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Edificios paralelos al tramo vertical. Funcionan como fachada continua del nuevo giro. -->
+    
+    <model name="building_after_turn_left_2">
+      <static>true</static>
+      <pose>6.55 -4.3 1.65 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>1.8 5.2 3.3</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>1.8 5.2 3.3</size></box></geometry>
+          <material><ambient>0.55 0.65 0.75 1</ambient><diffuse>0.55 0.65 0.75 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Fachadas decorativas sin colisión fuerte extra -->
+    
+    <model name="shop_window_top_1">
+      <static>true</static>
+      <pose>-10.5 4.84 1.35 0 0 0</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>1.6 0.03 1.0</size></box></geometry>
+          <material><ambient>0.15 0.28 0.45 1</ambient><diffuse>0.15 0.28 0.45 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="shop_door_top_1">
+      <static>true</static>
+      <pose>-8.5 4.84 0.75 0 0 0</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>0.8 0.04 1.5</size></box></geometry>
+          <material><ambient>0.25 0.18 0.12 1</ambient><diffuse>0.25 0.18 0.12 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="shop_window_top_2">
+      <static>true</static>
+      <pose>-3.5 4.84 1.35 0 0 0</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.0 0.03 1.0</size></box></geometry>
+          <material><ambient>0.15 0.28 0.45 1</ambient><diffuse>0.15 0.28 0.45 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="shop_door_top_2">
+      <static>true</static>
+      <pose>-1.0 4.84 0.75 0 0 0</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>0.8 0.04 1.5</size></box></geometry>
+          <material><ambient>0.25 0.18 0.12 1</ambient><diffuse>0.25 0.18 0.12 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="shop_window_after_turn_1">
+      <static>true</static>
+      <pose>7.46 1.2 1.35 0 0 1.5708</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>1.6 0.03 1.0</size></box></geometry>
+          <material><ambient>0.15 0.28 0.45 1</ambient><diffuse>0.15 0.28 0.45 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="shop_window_after_turn_2">
+      <static>true</static>
+      <pose>7.46 -3.5 1.35 0 0 1.5708</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>1.6 0.03 1.0</size></box></geometry>
+          <material><ambient>0.15 0.28 0.45 1</ambient><diffuse>0.15 0.28 0.45 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Paso de peatones decorativo en la carretera principal -->
+    
+    <model name="crosswalk_1">
+      <static>true</static>
+      <pose>-0.60 -0.75 0.03 0 0 1.5708</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>1.2 0.35 0.01</size></box></geometry>
+          <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="crosswalk_2">
+      <static>true</static>
+      <pose>-0.60 -0.25 0.03 0 0 1.5708</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>1.2 0.35 0.01</size></box></geometry>
+          <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="crosswalk_3">
+      <static>true</static>
+      <pose>-0.60 0.25 0.03 0 0 1.5708</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>1.2 0.35 0.01</size></box></geometry>
+          <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="crosswalk_4">
+      <static>true</static>
+      <pose>-0.60 0.75 0.03 0 0 1.5708</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>1.2 0.35 0.01</size></box></geometry>
+          <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Marcas visuales de losas de acera, sin colisión -->
+    
+    <model name="sidewalk_tile_h_1">
+      <static>true</static>
+      <pose>-12 3.65 0.185 0 0 1.5708</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.4 0.025 0.01</size></box></geometry>
+          <material><ambient>0.55 0.55 0.55 1</ambient><diffuse>0.55 0.55 0.55 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="sidewalk_tile_h_2">
+      <static>true</static>
+      <pose>-9 3.65 0.185 0 0 1.5708</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.4 0.025 0.01</size></box></geometry>
+          <material><ambient>0.55 0.55 0.55 1</ambient><diffuse>0.55 0.55 0.55 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="sidewalk_tile_h_3">
+      <static>true</static>
+      <pose>-6 3.65 0.185 0 0 1.5708</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.4 0.025 0.01</size></box></geometry>
+          <material><ambient>0.55 0.55 0.55 1</ambient><diffuse>0.55 0.55 0.55 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="sidewalk_tile_h_4">
+      <static>true</static>
+      <pose>-3 3.65 0.185 0 0 1.5708</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.4 0.025 0.01</size></box></geometry>
+          <material><ambient>0.55 0.55 0.55 1</ambient><diffuse>0.55 0.55 0.55 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="sidewalk_tile_h_5">
+      <static>true</static>
+      <pose>0 3.65 0.185 0 0 1.5708</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.4 0.025 0.01</size></box></geometry>
+          <material><ambient>0.55 0.55 0.55 1</ambient><diffuse>0.55 0.55 0.55 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="sidewalk_tile_h_6">
+      <static>true</static>
+      <pose>3 3.65 0.185 0 0 1.5708</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.4 0.025 0.01</size></box></geometry>
+          <material><ambient>0.55 0.55 0.55 1</ambient><diffuse>0.55 0.55 0.55 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="sidewalk_tile_h_7">
+      <static>true</static>
+      <pose>6 3.65 0.185 0 0 1.5708</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.4 0.025 0.01</size></box></geometry>
+          <material><ambient>0.55 0.55 0.55 1</ambient><diffuse>0.55 0.55 0.55 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="sidewalk_tile_v_1">
+      <static>true</static>
+      <pose>8.65 2.0 0.185 0 0 0</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.4 0.025 0.01</size></box></geometry>
+          <material><ambient>0.55 0.55 0.55 1</ambient><diffuse>0.55 0.55 0.55 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="sidewalk_tile_v_2">
+      <static>true</static>
+      <pose>8.65 -1.0 0.185 0 0 0</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.4 0.025 0.01</size></box></geometry>
+          <material><ambient>0.55 0.55 0.55 1</ambient><diffuse>0.55 0.55 0.55 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="sidewalk_tile_v_3">
+      <static>true</static>
+      <pose>8.65 -4.0 0.185 0 0 0</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>2.4 0.025 0.01</size></box></geometry>
+          <material><ambient>0.55 0.55 0.55 1</ambient><diffuse>0.55 0.55 0.55 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- FAROLAS: algunas antes y después del giro -->
+    
+    <model name="lamp_before_1">
+      <static>true</static>
+      <pose>-12.0 3.5 1.6 0 0 0</pose>
+      <link name="link">
+        <collision name="pole"><geometry><cylinder><radius>0.07</radius><length>3.2</length></cylinder></geometry></collision>
+        <visual name="pole_visual">
+          <geometry><cylinder><radius>0.07</radius><length>3.2</length></cylinder></geometry>
+          <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.4 0.4 0.4 1</diffuse></material>
+        </visual>
+        <visual name="head_visual">
+          <pose>0 0 1.55 0 0 0</pose>
+          <geometry><sphere><radius>0.16</radius></sphere></geometry>
+          <material><ambient>1 1 0.8 1</ambient><diffuse>1 1 0.8 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="lamp_before_2">
+      <static>true</static>
+      <pose>-4.0 3.5 1.6 0 0 0</pose>
+      <link name="link">
+        <collision name="pole"><geometry><cylinder><radius>0.07</radius><length>3.2</length></cylinder></geometry></collision>
+        <visual name="pole_visual">
+          <geometry><cylinder><radius>0.07</radius><length>3.2</length></cylinder></geometry>
+          <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.4 0.4 0.4 1</diffuse></material>
+        </visual>
+        <visual name="head_visual">
+          <pose>0 0 1.55 0 0 0</pose>
+          <geometry><sphere><radius>0.16</radius></sphere></geometry>
+          <material><ambient>1 1 0.8 1</ambient><diffuse>1 1 0.8 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="lamp_corner">
+      <static>true</static>
+      <pose>7.4 4.4 1.6 0 0 0</pose>
+      <link name="link">
+        <collision name="pole"><geometry><cylinder><radius>0.07</radius><length>3.2</length></cylinder></geometry></collision>
+        <visual name="pole_visual">
+          <geometry><cylinder><radius>0.07</radius><length>3.2</length></cylinder></geometry>
+          <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.4 0.4 0.4 1</diffuse></material>
+        </visual>
+        <visual name="head_visual">
+          <pose>0 0 1.55 0 0 0</pose>
+          <geometry><sphere><radius>0.16</radius></sphere></geometry>
+          <material><ambient>1 1 0.8 1</ambient><diffuse>1 1 0.8 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="lamp_after_turn_1">
+      <static>true</static>
+      <pose>8.45 0.8 1.6 0 0 0</pose>
+      <link name="link">
+        <collision name="pole"><geometry><cylinder><radius>0.07</radius><length>3.2</length></cylinder></geometry></collision>
+        <visual name="pole_visual">
+          <geometry><cylinder><radius>0.07</radius><length>3.2</length></cylinder></geometry>
+          <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.4 0.4 0.4 1</diffuse></material>
+        </visual>
+        <visual name="head_visual">
+          <pose>0 0 1.55 0 0 0</pose>
+          <geometry><sphere><radius>0.16</radius></sphere></geometry>
+          <material><ambient>1 1 0.8 1</ambient><diffuse>1 1 0.8 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="lamp_after_turn_2">
+      <static>true</static>
+      <pose>8.45 -4.0 1.6 0 0 0</pose>
+      <link name="link">
+        <collision name="pole"><geometry><cylinder><radius>0.07</radius><length>3.2</length></cylinder></geometry></collision>
+        <visual name="pole_visual">
+          <geometry><cylinder><radius>0.07</radius><length>3.2</length></cylinder></geometry>
+          <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.4 0.4 0.4 1</diffuse></material>
+        </visual>
+        <visual name="head_visual">
+          <pose>0 0 1.55 0 0 0</pose>
+          <geometry><sphere><radius>0.16</radius></sphere></geometry>
+          <material><ambient>1 1 0.8 1</ambient><diffuse>1 1 0.8 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- BANCOS Y MOBILIARIO URBANO -->
+    
+    <model name="bench_before_turn">
+      <static>true</static>
+      <pose>-6.5 4.1 0.38 0 0 0</pose>
+      <link name="link">
+        <collision name="seat_col"><pose>0 0 0 0 0 0</pose><geometry><box><size>1.45 0.45 0.10</size></box></geometry></collision>
+        <visual name="seat_vis"><pose>0 0 0 0 0 0</pose><geometry><box><size>1.45 0.45 0.10</size></box></geometry><material><ambient>0.50 0.28 0.12 1</ambient><diffuse>0.62 0.36 0.18 1</diffuse></material></visual>
+        <collision name="back_col"><pose>0 -0.24 0.34 0 0 0</pose><geometry><box><size>1.45 0.08 0.62</size></box></geometry></collision>
+        <visual name="back_vis"><pose>0 -0.24 0.34 0 0 0</pose><geometry><box><size>1.45 0.08 0.62</size></box></geometry><material><ambient>0.50 0.28 0.12 1</ambient><diffuse>0.62 0.36 0.18 1</diffuse></material></visual>
+        <collision name="front_left_leg_col"><pose>-0.55 0.14 -0.22 0 0 0</pose><geometry><box><size>0.08 0.08 0.44</size></box></geometry></collision>
+        <collision name="front_right_leg_col"><pose>0.55 0.14 -0.22 0 0 0</pose><geometry><box><size>0.08 0.08 0.44</size></box></geometry></collision>
+        <collision name="back_left_leg_col"><pose>-0.55 -0.18 -0.22 0 0 0</pose><geometry><box><size>0.08 0.08 0.44</size></box></geometry></collision>
+        <collision name="back_right_leg_col"><pose>0.55 -0.18 -0.22 0 0 0</pose><geometry><box><size>0.08 0.08 0.44</size></box></geometry></collision>
+        <visual name="front_left_leg_vis"><pose>-0.55 0.14 -0.22 0 0 0</pose><geometry><box><size>0.08 0.08 0.44</size></box></geometry><material><ambient>0.10 0.10 0.10 1</ambient><diffuse>0.16 0.16 0.16 1</diffuse></material></visual>
+        <visual name="front_right_leg_vis"><pose>0.55 0.14 -0.22 0 0 0</pose><geometry><box><size>0.08 0.08 0.44</size></box></geometry><material><ambient>0.10 0.10 0.10 1</ambient><diffuse>0.16 0.16 0.16 1</diffuse></material></visual>
+        <visual name="back_left_leg_vis"><pose>-0.55 -0.18 -0.22 0 0 0</pose><geometry><box><size>0.08 0.08 0.44</size></box></geometry><material><ambient>0.10 0.10 0.10 1</ambient><diffuse>0.16 0.16 0.16 1</diffuse></material></visual>
+        <visual name="back_right_leg_vis"><pose>0.55 -0.18 -0.22 0 0 0</pose><geometry><box><size>0.08 0.08 0.44</size></box></geometry><material><ambient>0.10 0.10 0.10 1</ambient><diffuse>0.16 0.16 0.16 1</diffuse></material></visual>
+      </link>
+    </model>
+    
+    <model name="bench_after_turn">
+      <static>true</static>
+      <pose>8.2 -3.4 0.38 0 0 -1.5708</pose>
+      <link name="link">
+        <collision name="seat_col"><pose>0 0 0 0 0 0</pose><geometry><box><size>1.45 0.45 0.10</size></box></geometry></collision>
+        <visual name="seat_vis"><pose>0 0 0 0 0 0</pose><geometry><box><size>1.45 0.45 0.10</size></box></geometry><material><ambient>0.50 0.28 0.12 1</ambient><diffuse>0.62 0.36 0.18 1</diffuse></material></visual>
+        <collision name="back_col"><pose>0 -0.24 0.34 0 0 0</pose><geometry><box><size>1.45 0.08 0.62</size></box></geometry></collision>
+        <visual name="back_vis"><pose>0 -0.24 0.34 0 0 0</pose><geometry><box><size>1.45 0.08 0.62</size></box></geometry><material><ambient>0.50 0.28 0.12 1</ambient><diffuse>0.62 0.36 0.18 1</diffuse></material></visual>
+        <collision name="front_left_leg_col"><pose>-0.55 0.14 -0.22 0 0 0</pose><geometry><box><size>0.08 0.08 0.44</size></box></geometry></collision>
+        <collision name="front_right_leg_col"><pose>0.55 0.14 -0.22 0 0 0</pose><geometry><box><size>0.08 0.08 0.44</size></box></geometry></collision>
+        <collision name="back_left_leg_col"><pose>-0.55 -0.18 -0.22 0 0 0</pose><geometry><box><size>0.08 0.08 0.44</size></box></geometry></collision>
+        <collision name="back_right_leg_col"><pose>0.55 -0.18 -0.22 0 0 0</pose><geometry><box><size>0.08 0.08 0.44</size></box></geometry></collision>
+        <visual name="front_left_leg_vis"><pose>-0.55 0.14 -0.22 0 0 0</pose><geometry><box><size>0.08 0.08 0.44</size></box></geometry><material><ambient>0.10 0.10 0.10 1</ambient><diffuse>0.16 0.16 0.16 1</diffuse></material></visual>
+        <visual name="front_right_leg_vis"><pose>0.55 0.14 -0.22 0 0 0</pose><geometry><box><size>0.08 0.08 0.44</size></box></geometry><material><ambient>0.10 0.10 0.10 1</ambient><diffuse>0.16 0.16 0.16 1</diffuse></material></visual>
+        <visual name="back_left_leg_vis"><pose>-0.55 -0.18 -0.22 0 0 0</pose><geometry><box><size>0.08 0.08 0.44</size></box></geometry><material><ambient>0.10 0.10 0.10 1</ambient><diffuse>0.16 0.16 0.16 1</diffuse></material></visual>
+        <visual name="back_right_leg_vis"><pose>0.55 -0.18 -0.22 0 0 0</pose><geometry><box><size>0.08 0.08 0.44</size></box></geometry><material><ambient>0.10 0.10 0.10 1</ambient><diffuse>0.16 0.16 0.16 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    
+    <model name="bin_before_turn">
+      <static>true</static>
+      <pose>-1.5 3.55 0.45 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision"><geometry><cylinder><radius>0.18</radius><length>0.9</length></cylinder></geometry></collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.18</radius><length>0.9</length></cylinder></geometry>
+          <material><ambient>0.1 0.35 0.1 1</ambient><diffuse>0.1 0.35 0.1 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="bin_after_turn">
+      <static>true</static>
+      <pose>8.45 -1.5 0.45 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision"><geometry><cylinder><radius>0.18</radius><length>0.9</length></cylinder></geometry></collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.18</radius><length>0.9</length></cylinder></geometry>
+          <material><ambient>0.1 0.35 0.1 1</ambient><diffuse>0.1 0.35 0.1 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    
+    <model name="tree_before_turn_1">
+      <static>true</static>
+      <pose>-9.0 4.5 1.0 0 0 0</pose>
+      <link name="link">
+        <collision name="trunk_col"><geometry><cylinder><radius>0.12</radius><length>2.0</length></cylinder></geometry></collision>
+        <visual name="trunk_vis">
+          <geometry><cylinder><radius>0.12</radius><length>2.0</length></cylinder></geometry>
+          <material><ambient>0.42 0.22 0.10 1</ambient><diffuse>0.5 0.28 0.14 1</diffuse></material>
+        </visual>
+        <visual name="leaf_vis">
+          <pose>0 0 1.4 0 0 0</pose>
+          <geometry><sphere><radius>0.7</radius></sphere></geometry>
+          <material><ambient>0.1 0.45 0.1 1</ambient><diffuse>0.15 0.55 0.15 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="tree_corner">
+      <static>true</static>
+      <pose>7.8 4.7 1.0 0 0 0</pose>
+      <link name="link">
+        <collision name="trunk_col"><geometry><cylinder><radius>0.12</radius><length>2.0</length></cylinder></geometry></collision>
+        <visual name="trunk_vis">
+          <geometry><cylinder><radius>0.12</radius><length>2.0</length></cylinder></geometry>
+          <material><ambient>0.42 0.22 0.10 1</ambient><diffuse>0.5 0.28 0.14 1</diffuse></material>
+        </visual>
+        <visual name="leaf_vis">
+          <pose>0 0 1.4 0 0 0</pose>
+          <geometry><sphere><radius>0.7</radius></sphere></geometry>
+          <material><ambient>0.1 0.45 0.1 1</ambient><diffuse>0.15 0.55 0.15 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- OBSTÁCULOS DE PRUEBA SOBRE LA ACERA -->
+    <!-- Primer obstáculo rápido delante del spawn, como en tu mundo anterior. -->
+    
+    <model name="quick_test_traffic_cone">
+      <static>true</static>
+      <pose>-12.0 3.7 0.35 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision"><geometry><cylinder><radius>0.22</radius><length>0.70</length></cylinder></geometry></collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.22</radius><length>0.70</length></cylinder></geometry>
+          <material><ambient>1.0 0.35 0.05 1</ambient><diffuse>1.0 0.35 0.05 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Caja pequeña antes del giro: comprueba que esquiva y vuelve a trayectoria recta. -->
+    
+    <model name="delivery_box_before_corner">
+      <static>true</static>
+      <pose>1.8 3.5 0.25 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>0.5 0.5 0.5</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.5 0.5 0.5</size></box></geometry>
+          <material><ambient>0.65 0.45 0.2 1</ambient><diffuse>0.65 0.45 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Valla cerca del giro pero dejando hueco por la derecha para entrar al tramo vertical. -->
+    
+    <model name="construction_barrier_near_corner">
+      <static>true</static>
+      <pose>5.8 3.35 0.45 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>1.2 0.18 0.9</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>1.2 0.18 0.9</size></box></geometry>
+          <material><ambient>1 0.45 0.1 1</ambient><diffuse>1 0.45 0.1 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Obstáculo después del giro: sirve para probar evasión ya con el rumbo nuevo. -->
+    
+    <model name="box_after_right_turn">
+      <static>true</static>
+      <pose>8.45 -1.9 0.25 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>0.45 0.45 0.5</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.45 0.45 0.5</size></box></geometry>
+          <material><ambient>0.65 0.45 0.2 1</ambient><diffuse>0.65 0.45 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Señal al final de la recta: ayuda visualmente a identificar la esquina. -->
+    
+    <model name="turn_sign_pole">
+      <static>true</static>
+      <pose>7.25 3.0 1.2 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision"><geometry><cylinder><radius>0.04</radius><length>2.4</length></cylinder></geometry></collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.04</radius><length>2.4</length></cylinder></geometry>
+          <material><ambient>0.7 0.7 0.7 1</ambient><diffuse>0.7 0.7 0.7 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="turn_sign_blue_panel">
+      <static>true</static>
+      <pose>7.25 3.0 2.05 0 0 0</pose>
+      <link name="link">
+        
+        <visual name="visual">
+          <geometry><box><size>0.55 0.05 0.45</size></box></geometry>
+          <material><ambient>0.1 0.3 0.8 1</ambient><diffuse>0.1 0.3 0.8 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Coches aparcados decorativos en carretera, fuera de la acera -->
+    
+    <model name="car_1">
+      <static>true</static>
+      <pose>-7 0.95 0.35 0 0 0</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>2.3 1.1 0.7</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>2.3 1.1 0.7</size></box></geometry>
+          <material><ambient>0.8 0.1 0.1 1</ambient><diffuse>0.8 0.1 0.1 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    
+    <model name="car_2">
+      <static>true</static>
+      <pose>12.7 -4.0 0.35 0 0 1.5708</pose>
+      <link name="link">
+        
+        <collision name="collision">
+          <geometry><box><size>2.4 1.1 0.7</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>2.4 1.1 0.7</size></box></geometry>
+          <material><ambient>0.1 0.1 0.7 1</ambient><diffuse>0.1 0.1 0.7 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Zona libre recomendada para spawn del robot: x=-13, y=3.7, yaw=0. -->
+    <!-- Centro aproximado tras girar: x=8.65, yaw=-1.5708. -->
+
+  
+    <!-- Visual-only urban texture for RGB-D odometry. No collision geometry. -->
+    <model name="vo_paver_h_1">
+      <static>true</static>
+      <pose>-13.60 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_2">
+      <static>true</static>
+      <pose>-13.60 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_3">
+      <static>true</static>
+      <pose>-13.60 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_4">
+      <static>true</static>
+      <pose>-12.80 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_5">
+      <static>true</static>
+      <pose>-12.80 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_6">
+      <static>true</static>
+      <pose>-12.80 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_7">
+      <static>true</static>
+      <pose>-12.00 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_8">
+      <static>true</static>
+      <pose>-12.00 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_9">
+      <static>true</static>
+      <pose>-12.00 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_10">
+      <static>true</static>
+      <pose>-11.20 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_11">
+      <static>true</static>
+      <pose>-11.20 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_12">
+      <static>true</static>
+      <pose>-11.20 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_13">
+      <static>true</static>
+      <pose>-10.40 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_14">
+      <static>true</static>
+      <pose>-10.40 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_15">
+      <static>true</static>
+      <pose>-10.40 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_16">
+      <static>true</static>
+      <pose>-9.60 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_17">
+      <static>true</static>
+      <pose>-9.60 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_18">
+      <static>true</static>
+      <pose>-9.60 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_19">
+      <static>true</static>
+      <pose>-8.80 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_20">
+      <static>true</static>
+      <pose>-8.80 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_21">
+      <static>true</static>
+      <pose>-8.80 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_22">
+      <static>true</static>
+      <pose>-8.00 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_23">
+      <static>true</static>
+      <pose>-8.00 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_24">
+      <static>true</static>
+      <pose>-8.00 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_25">
+      <static>true</static>
+      <pose>-7.20 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_26">
+      <static>true</static>
+      <pose>-7.20 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_27">
+      <static>true</static>
+      <pose>-7.20 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_28">
+      <static>true</static>
+      <pose>-6.40 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_29">
+      <static>true</static>
+      <pose>-6.40 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_30">
+      <static>true</static>
+      <pose>-6.40 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_31">
+      <static>true</static>
+      <pose>-5.60 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_32">
+      <static>true</static>
+      <pose>-5.60 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_33">
+      <static>true</static>
+      <pose>-5.60 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_34">
+      <static>true</static>
+      <pose>-4.80 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_35">
+      <static>true</static>
+      <pose>-4.80 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_36">
+      <static>true</static>
+      <pose>-4.80 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_37">
+      <static>true</static>
+      <pose>-4.00 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_38">
+      <static>true</static>
+      <pose>-4.00 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_39">
+      <static>true</static>
+      <pose>-4.00 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_40">
+      <static>true</static>
+      <pose>-3.20 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_41">
+      <static>true</static>
+      <pose>-3.20 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_42">
+      <static>true</static>
+      <pose>-3.20 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_43">
+      <static>true</static>
+      <pose>-2.40 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_44">
+      <static>true</static>
+      <pose>-2.40 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_45">
+      <static>true</static>
+      <pose>-2.40 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_46">
+      <static>true</static>
+      <pose>-1.60 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_47">
+      <static>true</static>
+      <pose>-1.60 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_48">
+      <static>true</static>
+      <pose>-1.60 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_49">
+      <static>true</static>
+      <pose>-0.80 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_50">
+      <static>true</static>
+      <pose>-0.80 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_51">
+      <static>true</static>
+      <pose>-0.80 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_52">
+      <static>true</static>
+      <pose>0.00 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_53">
+      <static>true</static>
+      <pose>0.00 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_54">
+      <static>true</static>
+      <pose>0.00 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_55">
+      <static>true</static>
+      <pose>0.80 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_56">
+      <static>true</static>
+      <pose>0.80 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_57">
+      <static>true</static>
+      <pose>0.80 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_58">
+      <static>true</static>
+      <pose>1.60 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_59">
+      <static>true</static>
+      <pose>1.60 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_60">
+      <static>true</static>
+      <pose>1.60 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_61">
+      <static>true</static>
+      <pose>2.40 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_62">
+      <static>true</static>
+      <pose>2.40 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_63">
+      <static>true</static>
+      <pose>2.40 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_64">
+      <static>true</static>
+      <pose>3.20 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_65">
+      <static>true</static>
+      <pose>3.20 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_66">
+      <static>true</static>
+      <pose>3.20 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_67">
+      <static>true</static>
+      <pose>4.00 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_68">
+      <static>true</static>
+      <pose>4.00 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_69">
+      <static>true</static>
+      <pose>4.00 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_70">
+      <static>true</static>
+      <pose>4.80 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_71">
+      <static>true</static>
+      <pose>4.80 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_72">
+      <static>true</static>
+      <pose>4.80 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_73">
+      <static>true</static>
+      <pose>5.60 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_74">
+      <static>true</static>
+      <pose>5.60 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_75">
+      <static>true</static>
+      <pose>5.60 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_76">
+      <static>true</static>
+      <pose>6.40 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_77">
+      <static>true</static>
+      <pose>6.40 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_78">
+      <static>true</static>
+      <pose>6.40 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_79">
+      <static>true</static>
+      <pose>7.20 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_80">
+      <static>true</static>
+      <pose>7.20 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_81">
+      <static>true</static>
+      <pose>7.20 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_82">
+      <static>true</static>
+      <pose>8.00 3.05 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_83">
+      <static>true</static>
+      <pose>8.00 3.65 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_h_84">
+      <static>true</static>
+      <pose>8.00 4.25 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_85">
+      <static>true</static>
+      <pose>8.05 3.00 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_86">
+      <static>true</static>
+      <pose>8.65 3.00 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_87">
+      <static>true</static>
+      <pose>9.25 3.00 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_88">
+      <static>true</static>
+      <pose>8.05 2.20 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_89">
+      <static>true</static>
+      <pose>8.65 2.20 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_90">
+      <static>true</static>
+      <pose>9.25 2.20 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_91">
+      <static>true</static>
+      <pose>8.05 1.40 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_92">
+      <static>true</static>
+      <pose>8.65 1.40 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_93">
+      <static>true</static>
+      <pose>9.25 1.40 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_94">
+      <static>true</static>
+      <pose>8.05 0.60 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_95">
+      <static>true</static>
+      <pose>8.65 0.60 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_96">
+      <static>true</static>
+      <pose>9.25 0.60 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_97">
+      <static>true</static>
+      <pose>8.05 -0.20 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_98">
+      <static>true</static>
+      <pose>8.65 -0.20 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_99">
+      <static>true</static>
+      <pose>9.25 -0.20 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_100">
+      <static>true</static>
+      <pose>8.05 -1.00 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_101">
+      <static>true</static>
+      <pose>8.65 -1.00 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_102">
+      <static>true</static>
+      <pose>9.25 -1.00 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_103">
+      <static>true</static>
+      <pose>8.05 -1.80 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_104">
+      <static>true</static>
+      <pose>8.65 -1.80 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_105">
+      <static>true</static>
+      <pose>9.25 -1.80 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_106">
+      <static>true</static>
+      <pose>8.05 -2.60 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_107">
+      <static>true</static>
+      <pose>8.65 -2.60 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_108">
+      <static>true</static>
+      <pose>9.25 -2.60 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_109">
+      <static>true</static>
+      <pose>8.05 -3.40 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_110">
+      <static>true</static>
+      <pose>8.65 -3.40 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_111">
+      <static>true</static>
+      <pose>9.25 -3.40 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_112">
+      <static>true</static>
+      <pose>8.05 -4.20 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_113">
+      <static>true</static>
+      <pose>8.65 -4.20 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_114">
+      <static>true</static>
+      <pose>9.25 -4.20 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_115">
+      <static>true</static>
+      <pose>8.05 -5.00 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_116">
+      <static>true</static>
+      <pose>8.65 -5.00 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_117">
+      <static>true</static>
+      <pose>9.25 -5.00 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_118">
+      <static>true</static>
+      <pose>8.05 -5.80 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_119">
+      <static>true</static>
+      <pose>8.65 -5.80 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_120">
+      <static>true</static>
+      <pose>9.25 -5.80 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_121">
+      <static>true</static>
+      <pose>8.05 -6.60 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_122">
+      <static>true</static>
+      <pose>8.65 -6.60 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.60 0.60 0.60 1</ambient><diffuse>0.60 0.60 0.60 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_paver_v_123">
+      <static>true</static>
+      <pose>9.25 -6.60 0.188 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.12 0.12 0.006</size></box></geometry>
+          <material><ambient>0.48 0.48 0.48 1</ambient><diffuse>0.48 0.48 0.48 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_wall_mark_h_124">
+      <static>true</static>
+      <pose>-12.50 4.875 0.65 1.5708 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.22 0.02 0.18</size></box></geometry>
+          <material><ambient>0.25 0.32 0.38 1</ambient><diffuse>0.25 0.32 0.38 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_wall_mark_h_125">
+      <static>true</static>
+      <pose>-10.50 4.875 1.15 1.5708 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.22 0.02 0.18</size></box></geometry>
+          <material><ambient>0.25 0.32 0.38 1</ambient><diffuse>0.25 0.32 0.38 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_wall_mark_h_126">
+      <static>true</static>
+      <pose>-8.50 4.875 0.65 1.5708 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.22 0.02 0.18</size></box></geometry>
+          <material><ambient>0.25 0.32 0.38 1</ambient><diffuse>0.25 0.32 0.38 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_wall_mark_h_127">
+      <static>true</static>
+      <pose>-6.50 4.875 1.15 1.5708 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.22 0.02 0.18</size></box></geometry>
+          <material><ambient>0.25 0.32 0.38 1</ambient><diffuse>0.25 0.32 0.38 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_wall_mark_h_128">
+      <static>true</static>
+      <pose>-4.50 4.875 0.65 1.5708 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.22 0.02 0.18</size></box></geometry>
+          <material><ambient>0.25 0.32 0.38 1</ambient><diffuse>0.25 0.32 0.38 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_wall_mark_h_129">
+      <static>true</static>
+      <pose>-2.50 4.875 1.15 1.5708 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.22 0.02 0.18</size></box></geometry>
+          <material><ambient>0.25 0.32 0.38 1</ambient><diffuse>0.25 0.32 0.38 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_wall_mark_h_130">
+      <static>true</static>
+      <pose>-0.50 4.875 0.65 1.5708 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.22 0.02 0.18</size></box></geometry>
+          <material><ambient>0.25 0.32 0.38 1</ambient><diffuse>0.25 0.32 0.38 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_wall_mark_h_131">
+      <static>true</static>
+      <pose>1.50 4.875 1.15 1.5708 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.22 0.02 0.18</size></box></geometry>
+          <material><ambient>0.25 0.32 0.38 1</ambient><diffuse>0.25 0.32 0.38 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_wall_mark_h_132">
+      <static>true</static>
+      <pose>3.50 4.875 0.65 1.5708 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.22 0.02 0.18</size></box></geometry>
+          <material><ambient>0.25 0.32 0.38 1</ambient><diffuse>0.25 0.32 0.38 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_wall_mark_h_133">
+      <static>true</static>
+      <pose>5.50 4.875 1.15 1.5708 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.22 0.02 0.18</size></box></geometry>
+          <material><ambient>0.25 0.32 0.38 1</ambient><diffuse>0.25 0.32 0.38 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="vo_wall_mark_h_134">
+      <static>true</static>
+      <pose>7.00 4.875 0.65 1.5708 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.22 0.02 0.18</size></box></geometry>
+          <material><ambient>0.25 0.32 0.38 1</ambient><diffuse>0.25 0.32 0.38 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+  </world>
+</sdf>
