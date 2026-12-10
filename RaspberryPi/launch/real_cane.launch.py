@@ -39,10 +39,15 @@
 from launch import LaunchDescription
 
 # Permite declarar argumentos del launch e incluir otros archivos launch.
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import (
+    DeclareLaunchArgument,
+    ExecuteProcess,
+    GroupAction,
+    IncludeLaunchDescription,
+)
 
 # Permite activar nodos o launches solo si se cumple una condición.
-from launch.conditions import IfCondition
+from launch.conditions import IfCondition, UnlessCondition
 
 # Permite incluir archivos launch escritos en Python.
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -86,10 +91,6 @@ def generate_launch_description() -> LaunchDescription:
     imu_topic = LaunchConfiguration('imu_topic')
     # Permite activar/desactivar el uso de IMU en la odometría.
     use_imu = LaunchConfiguration('use_imu')
-    # Indica si la IMU proporciona una orientación absoluta utilizable.
-    # En nuestro caso se deja normalmente en false porque se utiliza
-    # principalmente velocidad angular/aceleración.
-    imu_has_orientation = LaunchConfiguration('imu_has_orientation')
     # Permite arrancar o no la RealSense desde este launch.
     start_realsense = LaunchConfiguration('start_realsense')
     # Permite habilitar la nube de puntos de la RealSense.
@@ -99,6 +100,7 @@ def generate_launch_description() -> LaunchDescription:
     run_debug_visualizer = LaunchConfiguration('run_debug_visualizer')
     # Permite arrancar RViz automáticamente.
     rviz = LaunchConfiguration('rviz')
+    debug_haptics = LaunchConfiguration('debug_haptics')
     # Número de serie de la RealSense.
     # Útil si hubiera más de una cámara conectada.
     camera_serial_no = LaunchConfiguration('camera_serial_no')
@@ -185,73 +187,45 @@ def generate_launch_description() -> LaunchDescription:
     #   - resolución 640x480 @ 30 FPS por defecto
     #
 
-    realsense = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            PathJoinSubstitution(
-                [FindPackageShare('realsense2_camera'), 'launch', 'rs_launch.py']
-            )
-        ),
+    # La RealSense se arranca en un proceso de launch independiente.
+    # De esta forma rs_launch.py recibe exclusivamente sus argumentos
+    # y no hereda los LaunchConfiguration generales del bastón.
+    realsense = ExecuteProcess(
+        cmd=[
+            'ros2', 'launch',
+            'realsense2_camera', 'rs_launch.py',
 
-        # Solo se ejecuta si start_realsense:=true.
+            'camera_namespace:=camera',
+            'camera_name:=camera',
+
+            ["serial_no:='", camera_serial_no, "'"],
+            'device_type:=d435',
+
+            'enable_color:=true',
+            'enable_depth:=true',
+            'enable_infra1:=false',
+            'enable_infra2:=false',
+
+            'enable_sync:=true',
+            'align_depth.enable:=true',
+
+            ['pointcloud.enable:=', enable_pointcloud],
+
+            ['depth_module.depth_profile:=', camera_profile],
+            ['rgb_camera.color_profile:=', camera_profile],
+
+            'diagnostics_period:=1.0',
+            'reconnect_timeout:=3.0',
+            'wait_for_device_timeout:=-1.0',
+        ],
         condition=IfCondition(start_realsense),
-
-        launch_arguments={
-
-            # Namespace ROS de la cámara.
-            'camera_namespace': 'camera',
-            # Nombre del nodo/cámara.
-            'camera_name': 'camera',
-            # Permite seleccionar una cámara concreta por número de serie.
-            'serial_no': camera_serial_no,
-            # Modelo de RealSense utilizado.
-            'device_type': 'd435',
-            # Stream RGB.
-            'enable_color': 'true',
-            # Stream de profundidad.
-            'enable_depth': 'true',
-            # Streams infrarrojos desactivados.
-            'enable_infra1': 'false',
-            'enable_infra2': 'false',
-            # Sincroniza los frames de profundidad y color.
-            'enable_sync': 'true',
-            # Alinea la imagen de profundidad con la imagen RGB.
-            'align_depth.enable': 'true',
-            # Nube de puntos opcional.
-            'pointcloud.enable': enable_pointcloud,
-            # Perfil de profundidad.
-            'depth_module.depth_profile': camera_profile,
-            # Perfil RGB.
-            'rgb_camera.color_profile': camera_profile,
-            # Publicación periódica de diagnósticos.
-            'diagnostics_period': '1.0',
-            # Tiempo antes de intentar reconectar la cámara.
-            'reconnect_timeout': '3.0',
-            # Espera indefinidamente a que aparezca la cámara si no está
-            # disponible durante el arranque.
-            'wait_for_device_timeout': '-1.0',
-
-        }.items(),
+        output='screen',
     )
-
-
-    # ------------------------------------------------------------------------
-    # PARÁMETROS COMUNES
-    # ------------------------------------------------------------------------
-    #
-    # Muchos nodos leen su configuración desde mapless_real.yaml.
-    #
-    # use_sim_time=False indica que utilizamos tiempo real del sistema y no
-    # el reloj simulado de Gazebo.
-    #
 
     common = [params_file, {'use_sim_time': False}]
 
     # Conversión explícita a booleano de argumentos que llegan como texto.
     bool_use_imu = ParameterValue(use_imu, value_type=bool)
-    bool_imu_orientation = ParameterValue(
-        imu_has_orientation,
-        value_type=bool
-    )
 
 
     # =========================================================================
@@ -291,11 +265,6 @@ def generate_launch_description() -> LaunchDescription:
             default_value='true'
         ),
 
-        # La orientación absoluta de la IMU no se considera válida.
-        DeclareLaunchArgument(
-            'imu_has_orientation',
-            default_value='false'
-        ),
 
         # Arranca la D435 automáticamente.
         DeclareLaunchArgument(
@@ -315,6 +284,9 @@ def generate_launch_description() -> LaunchDescription:
             default_value='false'
         ),
 
+        # Solo uno de los coordinadores puede publicar el patrón final.
+        DeclareLaunchArgument('debug_haptics', default_value='false'),
+
         # RViz no arranca automáticamente.
         DeclareLaunchArgument(
             'rviz',
@@ -324,7 +296,7 @@ def generate_launch_description() -> LaunchDescription:
         # Si queda vacío se utiliza la RealSense encontrada.
         DeclareLaunchArgument(
             'camera_serial_no',
-            default_value=''
+            default_value='254622074726'
         ),
 
         # Resolución 640x480 a 30 FPS.
@@ -475,6 +447,7 @@ def generate_launch_description() -> LaunchDescription:
                 params_file,
                 {
                     'serial_device': serial_device,
+                    'imu_topic': imu_topic,
                     'use_sim_time': False
                 }
             ],
@@ -542,11 +515,6 @@ def generate_launch_description() -> LaunchDescription:
                     # Activa/desactiva uso de IMU.
                     'use_imu': bool_use_imu,
 
-                    # Decide si se utiliza la orientación absoluta de la IMU.
-                    'use_imu_orientation': bool_imu_orientation,
-
-                    # No se acepta una orientación sin covarianza válida.
-                    'accept_imu_orientation_without_covariance': False,
 
                     # Permite calibrar automáticamente el offset del giroscopio
                     # al arrancar.
@@ -752,6 +720,16 @@ def generate_launch_description() -> LaunchDescription:
             output='screen',
         ),
 
+
+        # =====================================================================
+        # Coordinadores hápticos (mutuamente excluyentes)
+        # =====================================================================
+        Node(package='mapless_cane_real', executable='haptic_event_coordinator_node',
+             name='haptic_event_coordinator_node', parameters=common,
+             condition=UnlessCondition(debug_haptics), output='screen'),
+        Node(package='mapless_cane_real', executable='debug_haptic_state_node',
+             name='debug_haptic_state_node', parameters=common,
+             condition=IfCondition(debug_haptics), output='screen'),
 
         # =====================================================================
         # 11. VISUALIZADOR DE DEPURACIÓN
