@@ -2,10 +2,15 @@
 """Filtro robusto para lecturas de distancia izquierda/derecha tipo HC-SR04.
 
 Política de seguridad:
-* un estado desconocido o sin eco se considera inválido (`valid=False`) y nunca como "despejado";
-* una medición que indique una distancia menor de forma repentina se acepta de inmediato;
-* una medición que indique una distancia mayor de forma repentina debe persistir antes de ser aceptada, evitando así que un único eco largo indique erróneamente que el obstáculo ha terminado;
-* el historial obsoleto se borra tras agotarse el tiempo de espera, para evitar que una referencia antigua afecte a la detección del siguiente objeto.
+* un estado desconocido o sin eco se considera inválido (`valid=False`) 
+    y nunca como "despejado";
+* una medición que indique una distancia menor de forma repentina se acepta de 
+    inmediato;
+* una medición que indique una distancia mayor de forma repentina debe persistir 
+    antes de ser aceptada, evitando así que un único eco largo indique erróneamente 
+    que el obstáculo ha terminado;
+* el historial obsoleto se borra tras agotarse el tiempo de espera, para evitar que 
+    una referencia antigua afecte a la detección del siguiente objeto.
 """
 
 from __future__ import annotations
@@ -87,7 +92,7 @@ class SideRangeFilterNode(Node):
         # Rango físico aceptado para las medidas ultrasónicas.
         # Cualquier valor fuera de estos límites se ignora.
         self.declare_parameter('min_range_m', 0.05)
-        self.declare_parameter('max_range_m', 2.80)
+        self.declare_parameter('max_range_m', 3.00) #!!
         # Umbrales con histéresis:
         # - por debajo de occupied_threshold_m se considera obstáculo presente;
         # - por encima de clear_threshold_m se considera lateral despejado;
@@ -158,7 +163,7 @@ class SideRangeFilterNode(Node):
     # ------------------------------------------------------------------
     # Esta función aplica la política de seguridad del filtro:
     #   1. descarta medidas no finitas o fuera de rango;
-    #   2. calcula la mediana del historial;
+    #   2. calcula la mediana del historial (para suavizar ruido en ventanas de 5);
     #   3. acepta inmediatamente acercamientos hacia obstáculos;
     #   4. exige confirmación temporal para alejamientos bruscos.
     def accept_measurement(self, msg: Range, state: SideState) -> None:
@@ -185,7 +190,7 @@ class SideRangeFilterNode(Node):
         # La mediana reduce la influencia de valores atípicos frente a una media.
         median = float(np.median(np.asarray(state.values, dtype=np.float32)))
 
-        # Closer readings are safety-critical and are never rejected as a jump.
+        # Las lecturas más cercanas son críticas para la seguridad y no se rechazan por salto.
         # Las medidas cercanas o moderadamente mayores que la mediana se
         # consideran compatibles con la evolución normal del sensor y se aceptan.
         if value <= median + self.max_rise_jump_m:
@@ -195,9 +200,9 @@ class SideRangeFilterNode(Node):
             state.pending_rise_count = 0
             return
 
-        # A much larger distance can mean that the object ended, but it can also
-        # be one specular/long echo. Require persistence before replacing the
-        # window with the new level.
+        # Una distancia mucho mayor puede indicar el final del objeto o un único eco largo
+        # o especular. Exigir persistencia antes de sustituir la
+        # ventana por el nuevo nivel.
         # Un salto grande hacia mayor distancia inicia una posible transición.
         # Si la siguiente lectura no es coherente con la anterior, el proceso
         # de confirmación vuelve a empezar.
@@ -302,8 +307,8 @@ def main(args=None) -> None:
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     except RuntimeError as exc:
-        # rclpy/Jazzy may raise this exact pybind error while a subscription is
-        # being torn down after SIGINT.  Other RuntimeError instances propagate.
+        # rclpy/Jazzy puede producir este error de pybind al destruir una suscripción
+        # tras SIGINT. Las demás excepciones RuntimeError se propagan.
         if 'Unable to convert call argument' not in str(exc):
             raise
     finally:

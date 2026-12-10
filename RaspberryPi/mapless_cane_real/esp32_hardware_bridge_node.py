@@ -13,6 +13,7 @@ ESP32 -> Raspberry:
          imu_valid,
          ax,ay,az,gx,gy,gz,
          servo_us,haptic
+    IMU1,seq,uptime_us,valid,ax,ay,az,gx,gy,gz
 
 Raspberry -> ESP32:
     CMD,seq,steer_rad,haptic
@@ -25,8 +26,8 @@ Haptic recibido por el ESP32:
     0 -> ninguno / rearme
     1 -> inicio giro izquierda
     2 -> inicio giro derecha
-    3 -> obstáculo al lado izquierdo
-    4 -> obstáculo al lado derecho
+    3 -> obstáculo al lado izquierdo (local)
+    4 -> obstáculo al lado derecho (local)
     5 -> maniobra terminada
     6 -> localización perdida
     7 -> peligro general
@@ -50,6 +51,7 @@ from __future__ import annotations
 import math
 import threading
 from dataclasses import dataclass
+from collections import deque
 from typing import Optional
 
 import rclpy
@@ -90,17 +92,21 @@ def clamp(value: float, low: float, high: float) -> float:
 
 @dataclass
 class Telemetry:
+    #INDICADOR
     seq: int
-    uptime_ms: int
+    uptime_ms: int 
 
-    left_mm: int
+    #ULTRASONIDOS
+    left_mm: int 
     right_mm: int
     left_valid: bool
     right_valid: bool
 
+    #BOTONES
     button_left: bool
     button_right: bool
 
+    #IMU
     imu_valid: bool
     ax: float
     ay: float
@@ -109,6 +115,7 @@ class Telemetry:
     gy: float
     gz: float
 
+    #SERVO
     servo_us: int
     haptic: int
 
@@ -160,6 +167,8 @@ class Esp32HardwareBridgeNode(Node):
         self.declare_parameter('telemetry_reconnect_timeout_s', 2.0)
 
         self.declare_parameter('command_rate_hz', 25.0)
+        # Vigila la fuente ROS, independientemente del watchdog del enlace serie.
+        self.declare_parameter('ros_command_timeout_s', 0.50)
         self.declare_parameter('telemetry_log_period_s', 1.0)
 
         # Topic que contiene la orden final de dirección generada por ROS 2.
@@ -196,6 +205,11 @@ class Esp32HardwareBridgeNode(Node):
         )
         # Topic de salida de la MPU6050 con aceleración lineal y velocidad angular.
         self.declare_parameter('imu_topic', '/imu/data_raw')
+        # auto: TEL2 hasta recibir IMU1; después exclusivamente IMU1.
+        # imu1: exige firmware nuevo. tel2: compatibilidad con firmware antiguo.
+        self.declare_parameter('imu_stream_mode', 'auto')
+        self.declare_parameter('imu_clock_window_s', 10.0)
+        self.declare_parameter('imu_max_transport_age_s', 0.15)
 
         # Frames asociados a cada sensor. Deben ser coherentes con la estructura
         # TF definida en el modelo URDF/Xacro del bastón.
@@ -257,6 +271,7 @@ class Esp32HardwareBridgeNode(Node):
         # parámetros ROS a atributos internos del nodo.
         gp = lambda name: self.get_parameter(name).value
 
+        self.ros_command_timeout_s = max(0.10, float(gp('ros_command_timeout_s')))
         self.serial_device = str(gp('serial_device'))
         self.baud_rate = int(gp('baud_rate'))
         self.reconnect_period_s = float(gp('reconnect_period_s'))
@@ -284,6 +299,11 @@ class Esp32HardwareBridgeNode(Node):
         self.left_range_topic = str(gp('left_range_topic'))
         self.right_range_topic = str(gp('right_range_topic'))
         self.imu_topic = str(gp('imu_topic'))
+        self.imu_stream_mode = str(gp('imu_stream_mode'))
+        if self.imu_stream_mode not in ('auto', 'imu1', 'tel2'):
+            raise ValueError('imu_stream_mode debe ser auto, imu1 o tel2')
+        self.imu_clock_window_s = max(1.0, float(gp('imu_clock_window_s')))
+        self.imu_max_transport_age_s = max(0.03, float(gp('imu_max_transport_age_s')))
 
         self.left_frame_id = str(gp('left_frame_id'))
         self.right_frame_id = str(gp('right_frame_id'))
@@ -340,6 +360,8 @@ class Esp32HardwareBridgeNode(Node):
         # Estos valores se retransmiten de forma periódica al ESP32.
         self.latest_steering_rad = 0.0
         self.latest_haptic = 0
+        self.steering_stamp = None
+        self.haptic_stamp = None
 
         # Último estado conocido de los dos pulsadores físicos del mango.
         self.button_left = False
@@ -361,6 +383,15 @@ class Esp32HardwareBridgeNode(Node):
         self.last_left_valid = False
         self.last_right_valid = False
         self.last_imu_valid = False
+        self.imu1_seen = False
+        self.imu1_seq = None
+        self.imu1_uptime_us = None
+        self.imu_clock_offsets = deque()
+        self.imu_last_stamp_ns = None
+        self.imu1_rx = 0
+        self.imu1_lost = 0
+        self.imu1_rejected = 0
+        self.imu1_last_rx = None
 
         # --------------------------------------------------------------
         # Suscripciones
@@ -451,7 +482,7 @@ class Esp32HardwareBridgeNode(Node):
             )
 
     # ------------------------------------------------------------------
-    # ROS callbacks
+    # Funciones de recepción ROS.
     # ------------------------------------------------------------------
     # Callback asociado al topic de dirección. El valor recibido se valida y
     # se limita al rango permitido antes de almacenarlo.
@@ -459,6 +490,7 @@ class Esp32HardwareBridgeNode(Node):
         value = float(msg.data)
         if not math.isfinite(value):
             return
+        self.steering_stamp = self.now_seconds()
         self.latest_steering_rad = clamp(
             value,
             -self.max_steer_rad,
@@ -469,6 +501,7 @@ class Esp32HardwareBridgeNode(Node):
     # el protocolo de comunicación utilizado por el firmware.
     def haptic_cb(self, msg: UInt8) -> None:
         # Solo existen códigos 0..7 en este protocolo.
+        self.haptic_stamp = self.now_seconds()
         self.latest_haptic = int(
             clamp(int(msg.data), 0, 7)
         )
@@ -515,6 +548,12 @@ class Esp32HardwareBridgeNode(Node):
             # Inicio de una nueva sesión serie.
             self.connected_at = now
             self.last_telemetry_stamp = None
+            self.imu1_seen = False
+            self.imu1_seq = None
+            self.imu1_uptime_us = None
+            self.imu_clock_offsets.clear()
+            self.imu1_last_rx = None
+            self.last_imu_valid = False
 
             self.stop_event.clear()
             self.read_thread = threading.Thread(
@@ -600,6 +639,10 @@ class Esp32HardwareBridgeNode(Node):
             # Solo TEL2 es telemetría estructurada.
             # Líneas OK/INFO/BOOT del firmware se ignoran sin contarlas
             # como fallos de protocolo.
+            if line.startswith('IMU1,'):
+                if self.imu_stream_mode != 'tel2':
+                    self.handle_imu1(line)
+                continue
             if not line.startswith('TEL2,'):
                 self.ignored_lines += 1
                 continue
@@ -693,7 +736,8 @@ class Esp32HardwareBridgeNode(Node):
         self.last_right_mm = telemetry.right_mm
         self.last_left_valid = telemetry.left_valid
         self.last_right_valid = telemetry.right_valid
-        self.last_imu_valid = telemetry.imu_valid
+        if not self.imu1_seen:
+            self.last_imu_valid = telemetry.imu_valid and self.imu_stream_mode != 'imu1'
 
         stamp = self.get_clock().now().to_msg()
 
@@ -715,11 +759,79 @@ class Esp32HardwareBridgeNode(Node):
             stamp,
         )
 
-        if telemetry.imu_valid:
+        if (telemetry.imu_valid and self.imu_stream_mode != 'imu1'
+                and not self.imu1_seen):
             self.publish_imu(
                 telemetry,
                 stamp,
             )
+
+    def handle_imu1(self, line: str) -> None:
+        """Reconstruye tiempo ROS desde reloj monotónico del ESP32.
+
+        El mínimo de recepción menos uptime en una ventana reduce el jitter
+        de transporte; no elimina el retardo mínimo desconocido ni constituye
+        sincronización de hardware con la cámara.
+        """
+        rx_ns = self.get_clock().now().nanoseconds
+        try:
+            fields = line.split(',')
+            if len(fields) != 10:
+                raise ValueError('IMU1: número de campos incorrecto')
+            seq, uptime_us, valid = map(int, fields[1:4])
+            values = tuple(map(float, fields[4:]))
+            if not (0 <= seq <= 0xffffffff and uptime_us >= 0 and valid in (0, 1)):
+                raise ValueError('IMU1: cabecera inválida')
+            if not all(math.isfinite(v) for v in values):
+                raise ValueError('IMU1: medida no finita')
+        except (ValueError, OverflowError):
+            self.imu1_rejected += 1
+            return
+        self.imu1_seen = True
+        self.imu1_rx += 1
+        self.imu1_last_rx = rx_ns * 1e-9
+        if self.imu1_uptime_us is not None and uptime_us <= self.imu1_uptime_us:
+            # Reinicio del ESP32 o trama antigua; reconstruir el anclaje temporal.
+            if uptime_us == self.imu1_uptime_us or seq == self.imu1_seq:
+                self.imu1_rejected += 1
+                return
+            if seq < self.imu1_seq and uptime_us < self.imu1_uptime_us:
+                self.imu_clock_offsets.clear()
+                self.imu1_seq = None
+            else:
+                self.imu1_rejected += 1
+                return
+        if self.imu1_seq is not None:
+            delta = (seq - self.imu1_seq) & 0xffffffff
+            if delta == 0 or delta > 0x7fffffff:
+                self.imu1_rejected += 1
+                return
+            self.imu1_lost += delta - 1
+        self.imu1_seq, self.imu1_uptime_us = seq, uptime_us
+        device_ns = uptime_us * 1000
+        # Ventana de retardo mínimo; trabaja en enteros para conservar precisión.
+        if self.imu_clock_offsets and rx_ns < self.imu_clock_offsets[-1][0]:
+            self.imu_clock_offsets.clear()
+            self.imu_last_stamp_ns = None
+        self.imu_clock_offsets.append((rx_ns, rx_ns - device_ns))
+        cutoff = rx_ns - int(self.imu_clock_window_s * 1e9)
+        while self.imu_clock_offsets[0][0] < cutoff:
+            self.imu_clock_offsets.popleft()
+        stamp_ns = device_ns + min(offset for _, offset in self.imu_clock_offsets)
+        if (rx_ns - stamp_ns > self.imu_max_transport_age_s * 1e9
+                or (self.imu_last_stamp_ns is not None and stamp_ns <= self.imu_last_stamp_ns)):
+            self.imu1_rejected += 1
+            self.last_imu_valid = False
+            return
+        self.last_imu_valid = bool(valid)
+        if not valid:
+            return
+        self.imu_last_stamp_ns = stamp_ns
+        stamp = self.get_clock().now().to_msg()
+        stamp.sec, stamp.nanosec = divmod(stamp_ns, 1000000000)
+        # Reutiliza el publicador original, unidades y covarianzas sin cambios.
+        self.publish_imu(Telemetry(seq, uptime_us // 1000, 0, 0, False, False,
+                                   False, False, True, *values, 0, 0), stamp)
 
     # Construcción de un mensaje sensor_msgs/Range.
     # La distancia se convierte de milímetros a metros, se aplica el offset
@@ -748,11 +860,8 @@ class Esp32HardwareBridgeNode(Node):
                 float(millimetres) * 0.001
                 + offset_m
             )
-            msg.range = clamp(
-                value,
-                self.range_min,
-                self.range_max,
-            )
+            # Una lectura fuera de rango no es una medida válida en el límite.
+            msg.range = value if math.isfinite(value) and self.range_min <= value <= self.range_max else math.inf
         else:
             msg.range = math.inf
 
@@ -800,6 +909,8 @@ class Esp32HardwareBridgeNode(Node):
         ]
 
         self.imu_pub.publish(msg)
+        # También recuerda la última marca TEL2 para evitar duplicados al pasar a IMU1.
+        self.imu_last_stamp_ns = stamp.sec * 1000000000 + stamp.nanosec
 
     # ------------------------------------------------------------------
     # Bucle periódico
@@ -950,6 +1061,9 @@ class Esp32HardwareBridgeNode(Node):
             )
         )
 
+        if self.imu1_seen and (self.imu1_last_rx is None or now - self.imu1_last_rx > self.imu_max_transport_age_s):
+            self.last_imu_valid = False
+
         self.hardware_alive_pub.publish(
             Bool(data=bool(alive))
         )
@@ -961,9 +1075,9 @@ class Esp32HardwareBridgeNode(Node):
         # Botones físicos del mango.
         direction = 0
 
-        if self.button_left and not self.button_right:
+        if alive and self.button_left and not self.button_right:
             direction = 1
-        elif self.button_right and not self.button_left:
+        elif alive and self.button_right and not self.button_left:
             direction = -1
 
         if self.invert_turn_buttons:
@@ -1009,12 +1123,15 @@ class Esp32HardwareBridgeNode(Node):
                 f'ignored={self.ignored_lines} | '
                 f'L={left_text} R={right_text} '
                 f'imu={self.last_imu_valid} | '
+                f'imu_stream={"IMU1" if self.imu1_seen else "TEL2"} '
+                f'imu1_rx={self.imu1_rx} imu1_lost={self.imu1_lost} '
+                f'imu1_rejected={self.imu1_rejected} | '
                 f'buttons=({int(self.button_left)},'
                 f'{int(self.button_right)}) '
                 f'turn={direction:+d} | '
                 f'steer_tx={self.current_tx_steer():+.3f}rad '
                 f'servo_report={self.last_servo_us}us | '
-                f'haptic_tx={self.latest_haptic} '
+                f'haptic_tx={self.current_tx_haptic()} '
                 f'haptic_report={self.last_haptic_reported}'
             )
 
@@ -1026,8 +1143,14 @@ class Esp32HardwareBridgeNode(Node):
 
     # Obtiene la orden de dirección que se enviará realmente, aplicando la
     # inversión configurada y el límite máximo de giro.
+    def command_fresh(self, stamp) -> bool:
+        return stamp is not None and 0.0 <= self.now_seconds() - stamp <= self.ros_command_timeout_s
+
+    def current_tx_haptic(self) -> int:
+        return self.latest_haptic if self.command_fresh(self.haptic_stamp) else 0
+
     def current_tx_steer(self) -> float:
-        steering = self.latest_steering_rad
+        steering = self.latest_steering_rad if self.command_fresh(self.steering_stamp) else 0.0
 
         if self.invert_servo:
             steering = -steering
@@ -1038,7 +1161,7 @@ class Esp32HardwareBridgeNode(Node):
             self.max_steer_rad,
         )
 
-    # Construcción y envío de la trama de control:
+    # Construcción y envío de la trama de control: RASPBERRY --> ESP32
     #   CMD,<secuencia>,<steer_rad>,<haptic>
     #
     # La conversión de radianes a la señal PWM del servo se realiza en el ESP32.
@@ -1061,7 +1184,7 @@ class Esp32HardwareBridgeNode(Node):
         line = (
             f'CMD,{self.command_seq},'
             f'{steering:.4f},'
-            f'{self.latest_haptic}\n'
+            f'{self.current_tx_haptic()}\n'
         ).encode('ascii')
 
         try:

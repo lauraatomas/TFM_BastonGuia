@@ -18,6 +18,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, Image, Imu, Range
+from nav_msgs.msg import Odometry
 from std_msgs.msg import Bool, Float64, String
 
 
@@ -59,7 +60,7 @@ class HardwareReadinessNode(Node):
         # Cada entrada guarda únicamente la marca temporal de su último mensaje.
         # No se necesita conservar el contenido, solo saber si sigue activa.
         self.stamps: Dict[str, Optional[float]] = {
-            key: None for key in ['color', 'depth', 'camera_info', 'imu', 'left', 'right', 'hardware']
+            key: None for key in ['color', 'depth', 'camera_info', 'imu', 'left', 'right', 'hardware', 'odom', 'odom_valid', 'odom_confidence']
         }
         self.hardware_alive = False
         self.odom_valid = False
@@ -75,6 +76,7 @@ class HardwareReadinessNode(Node):
         self.create_subscription(Range, str(gp('left_range_topic')), lambda _: self.mark('left'), qos_profile_sensor_data)
         self.create_subscription(Range, str(gp('right_range_topic')), lambda _: self.mark('right'), qos_profile_sensor_data)
         self.create_subscription(Bool, '/hardware_alive', self.hardware_cb, 10)
+        self.create_subscription(Odometry, '/local_odom', lambda _: self.mark('odom'), 10)
         self.create_subscription(Bool, '/local_odom_valid', self.odom_valid_cb, 10)
         self.create_subscription(Float64, '/local_odom_confidence', self.odom_conf_cb, 10)
 
@@ -97,17 +99,19 @@ class HardwareReadinessNode(Node):
     # Actualiza el bit de validez de la odometría local.
     def odom_valid_cb(self, msg: Bool) -> None:
         self.odom_valid = bool(msg.data)
+        self.mark('odom_valid')
 
     # Actualiza la confianza numérica de la odometría.
     def odom_conf_cb(self, msg: Float64) -> None:
         self.odom_confidence = float(msg.data)
+        self.mark('odom_confidence')
 
     # =========================================================================
     # Evaluación periódica de disponibilidad
     # =========================================================================
     # Se comprueba:
     #   - que RGB, depth y CameraInfo sean recientes;
-    #   - que ambos ultrasonidos estén activos;
+    #   - que ambos ultrasonidos publiquen (sin eco no equivale a fallo del sensor);
     #   - que la IMU esté disponible si es obligatoria;
     #   - que el bridge ESP32 siga vivo;
     #   - que la odometría sea válida y supere la confianza mínima.
@@ -126,11 +130,14 @@ class HardwareReadinessNode(Node):
             stamp = self.stamps['hardware']
             if stamp is None or now - stamp > self.hardware_timeout_s or not self.hardware_alive:
                 missing.append('esp32')
-        if not self.odom_valid or self.odom_confidence < self.minimum_odom_confidence:
+        odom_fresh = all(self.stamps[k] is not None and 0.0 <= now - self.stamps[k] <= self.sensor_timeout_s
+                         for k in ('odom', 'odom_valid', 'odom_confidence'))
+        if not odom_fresh or not self.odom_valid or not (self.odom_confidence >= self.minimum_odom_confidence):
             missing.append(f'local_odom(conf={self.odom_confidence:.2f})')
 
         # El sistema solo se considera listo cuando no existe ninguna fuente
-        # obligatoria ausente, obsoleta o inválida.
+        # obligatoria ausente, obsoleta o inválida según los criterios de disponibilidad.
+        # READY no certifica que un corredor sea seguro ni autoriza el servo.
         ready = not missing
         reason = 'READY' if ready else 'WAITING_FOR_' + ','.join(missing)
         self.ready_pub.publish(Bool(data=ready))

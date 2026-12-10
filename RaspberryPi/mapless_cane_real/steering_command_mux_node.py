@@ -10,8 +10,8 @@ El bastón es pasivo longitudinalmente:
 Prioridades de dirección:
 1. MANUAL_TURN:
    la intención humana izquierda/derecha manda directamente sobre el servo.
-2. MANUAL_SETTLE:
-   al soltar el botón/flecha, la rueda vuelve progresivamente hacia el centro.
+2. Liberación manual:
+   al soltar el botón/flecha, la rueda vuelve inmediatamente al centro.
 3. AUTONOMOUS_ASSIST:
    durante evasión/retorno pasa la dirección calculada por el controlador.
 4. HEADING_HOLD:
@@ -82,7 +82,6 @@ def move_towards(current: float, target: float, max_delta: float) -> float:
 class SteeringCommandMuxNode(Node):
     USER_GUIDED = 'USER_GUIDED'
     MANUAL_TURN = 'MANUAL_TURN'
-    MANUAL_SETTLE = 'MANUAL_SETTLE'
     HEADING_HOLD = 'HEADING_HOLD'
     AUTONOMOUS_ASSIST = 'AUTONOMOUS_ASSIST'
     ODOM_DEGRADED = 'ODOM_DEGRADED'
@@ -112,10 +111,6 @@ class SteeringCommandMuxNode(Node):
         self.declare_parameter(
             'assist_active_topic',
             '/assist_active',
-        )
-        self.declare_parameter(
-            'stop_requested_topic',
-            '/stop_requested',
         )
         self.declare_parameter('odom_topic', '/local_odom')
         self.declare_parameter(
@@ -160,42 +155,13 @@ class SteeringCommandMuxNode(Node):
         )
 
         # ------------------------------------------------------------------
-        # Recentrado tras un giro manual
+        # Centrado en las ramas no manuales
         # ------------------------------------------------------------------
-        # Al soltar el botón o flecha se reduce progresivamente la dirección y se
-        # usa la velocidad angular de la odometría para amortiguar el giro residual.
-        # Centrado posterior al giro humano.
+        # Límite de cambio hacia el centro cuando no hay prioridad manual.
+        # La liberación de un botón físico sigue siendo inmediata.
         self.declare_parameter(
             'settle_slew_rate_rad_s',
             0.90,
-        )
-        self.declare_parameter(
-            'settle_yaw_rate_gain',
-            0.28,
-        )
-        self.declare_parameter(
-            'settle_max_countersteer_rad',
-            0.10,
-        )
-        self.declare_parameter(
-            'settle_center_tolerance_rad',
-            0.035,
-        )
-        self.declare_parameter(
-            'settle_yaw_rate_tolerance_rad_s',
-            0.10,
-        )
-        self.declare_parameter(
-            'settle_stable_time_s',
-            0.45,
-        )
-        self.declare_parameter(
-            'settle_min_time_s',
-            0.25,
-        )
-        self.declare_parameter(
-            'settle_timeout_s',
-            2.50,
         )
 
         # ------------------------------------------------------------------
@@ -204,15 +170,16 @@ class SteeringCommandMuxNode(Node):
         # Una vez finalizado el giro manual, el nuevo yaw se memoriza como referencia
         # y se corrigen pequeñas desviaciones mientras el bastón sigue avanzando.
         # Mantenimiento del rumbo elegido por la persona.
+        # CONTROL PD
         self.declare_parameter('heading_kp', 0.55)
         self.declare_parameter('heading_kd', 0.18)
         self.declare_parameter(
             'heading_max_steer_rad',
-            0.12,
+            0.8, #!!
         )
         self.declare_parameter(
             'heading_slew_rate_rad_s',
-            0.65,
+            0.55, #!!
         )
         self.declare_parameter(
             'heading_error_deadband_rad',
@@ -279,9 +246,6 @@ class SteeringCommandMuxNode(Node):
         )
         self.assist_steer_topic = str(gp('assist_steer_topic'))
         self.assist_active_topic = str(gp('assist_active_topic'))
-        self.stop_requested_topic = str(
-            gp('stop_requested_topic')
-        )
         self.odom_topic = str(gp('odom_topic'))
         self.odom_valid_topic = str(gp('odom_valid_topic'))
         self.odom_confidence_topic = str(
@@ -305,27 +269,6 @@ class SteeringCommandMuxNode(Node):
 
         self.settle_slew_rate_rad_s = float(
             gp('settle_slew_rate_rad_s')
-        )
-        self.settle_yaw_rate_gain = float(
-            gp('settle_yaw_rate_gain')
-        )
-        self.settle_max_countersteer_rad = float(
-            gp('settle_max_countersteer_rad')
-        )
-        self.settle_center_tolerance_rad = float(
-            gp('settle_center_tolerance_rad')
-        )
-        self.settle_yaw_rate_tolerance_rad_s = float(
-            gp('settle_yaw_rate_tolerance_rad_s')
-        )
-        self.settle_stable_time_s = float(
-            gp('settle_stable_time_s')
-        )
-        self.settle_min_time_s = float(
-            gp('settle_min_time_s')
-        )
-        self.settle_timeout_s = float(
-            gp('settle_timeout_s')
         )
 
         self.heading_kp = float(gp('heading_kp'))
@@ -380,13 +323,10 @@ class SteeringCommandMuxNode(Node):
         self.assist_steer = 0.0
         self.assist_active = False
 
-        # /stop_requested se conserva únicamente como información diagnóstica.
-        # Este nodo nunca convierte ese aviso en una orden de frenado.
-        # /stop_requested se conserva SOLO como aviso/diagnóstico.
-        self.stop_requested = False
 
         self.human_stamp: Optional[float] = None
         self.assist_stamp: Optional[float] = None
+        self.assist_active_stamp: Optional[float] = None
         self.manual_stamp: Optional[float] = None
 
         # Estado de odometría utilizado para yaw, velocidad y detección de movimiento.
@@ -403,14 +343,12 @@ class SteeringCommandMuxNode(Node):
         # Estado interno de la máquina de arbitraje y referencia de rumbo.
         # Estado interno.
         self.state = self.USER_GUIDED
-        self.state_started_at = self.now_seconds()
         self.output_cmd = 0.0
 
         self.heading_reference_valid = False
         self.heading_reference = 0.0
         self.heading_reference_stamp: Optional[float] = None
         self.initial_capture_since: Optional[float] = None
-        self.settle_stable_since: Optional[float] = None
 
         self.last_control_time = self.get_clock().now()
         self.last_debug_time = self.get_clock().now()
@@ -443,12 +381,6 @@ class SteeringCommandMuxNode(Node):
             Bool,
             self.assist_active_topic,
             self.assist_active_callback,
-            10,
-        )
-        self.create_subscription(
-            Bool,
-            self.stop_requested_topic,
-            self.stop_requested_callback,
             10,
         )
         self.create_subscription(
@@ -507,6 +439,8 @@ class SteeringCommandMuxNode(Node):
             10,
         )
 
+        self.create_subscription(Bool, '/local_odom_reset_event', self.odom_reset_callback, 10)
+
         self.timer = self.create_timer(
             1.0 / max(self.control_rate_hz, 1.0),
             self.control_callback,
@@ -520,6 +454,16 @@ class SteeringCommandMuxNode(Node):
             'avance/parada = físicos, inferidos solo desde odometría'
         )
 
+    def odom_reset_callback(self, msg: Bool) -> None:
+        if msg.data:
+            # Una referencia del frame anterior no es válida tras el reset.
+            self.invalidate_heading_reference('LOCAL_ODOM_RESET')
+            self.have_odom = False
+            self.odom_stamp = None
+            self.moving = False
+            if self.state == self.HEADING_HOLD:
+                self.change_state(self.USER_GUIDED, self.now_seconds(), 'LOCAL_ODOM_RESET')
+
     def now_seconds(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
 
@@ -527,7 +471,7 @@ class SteeringCommandMuxNode(Node):
     # Callbacks de entrada
     # =========================================================================
     # ------------------------------------------------------------------
-    # Callbacks
+    # Funciones de recepción de mensajes.
     # ------------------------------------------------------------------
     # Actualiza la petición manual de dirección y limita el valor al rango máximo.
     def human_steer_callback(self, msg: Float64) -> None:
@@ -562,12 +506,7 @@ class SteeringCommandMuxNode(Node):
 
     def assist_active_callback(self, msg: Bool) -> None:
         self.assist_active = bool(msg.data)
-
-    # Conserva el aviso de parada únicamente para diagnóstico. No modifica
-    # directamente el movimiento del bastón.
-    def stop_requested_callback(self, msg: Bool) -> None:
-        # NO-BRAKE: nunca se convierte en una orden de movimiento.
-        self.stop_requested = bool(msg.data)
+        self.assist_active_stamp = self.now_seconds()
 
     # Extrae yaw, velocidad lineal y velocidad angular de /local_odom.
     # También actualiza el estado moving mediante histéresis.
@@ -608,7 +547,7 @@ class SteeringCommandMuxNode(Node):
     # Funciones auxiliares
     # =========================================================================
     # ------------------------------------------------------------------
-    # Helpers
+    # Funciones auxiliares.
     # ------------------------------------------------------------------
     # Comprueba si una entrada ha sido recibida dentro del timeout permitido.
     def is_fresh(
@@ -619,7 +558,7 @@ class SteeringCommandMuxNode(Node):
     ) -> bool:
         return (
             stamp is not None
-            and (now_sec - stamp) <= timeout
+            and 0.0 <= (now_sec - stamp) <= timeout
         )
 
     # Determina si la odometría puede utilizarse para control de rumbo.
@@ -663,8 +602,6 @@ class SteeringCommandMuxNode(Node):
         )
 
         self.state = new_state
-        self.state_started_at = now_sec
-        self.settle_stable_since = None
 
     # Memoriza el yaw actual como nuevo rumbo elegido por el usuario.
     def capture_heading_reference(
@@ -714,6 +651,7 @@ class SteeringCommandMuxNode(Node):
 
         active_by_button = (
             active_topic_fresh
+            and human_topic_fresh
             and self.manual_turn_active
         )
 
@@ -729,6 +667,7 @@ class SteeringCommandMuxNode(Node):
     def assist_requested(self, now_sec: float) -> bool:
         return (
             self.assist_active
+            and self.is_fresh(self.assist_active_stamp, self.input_timeout_s, now_sec)
             and self.is_fresh(
                 self.assist_stamp,
                 self.input_timeout_s,
@@ -784,7 +723,7 @@ class SteeringCommandMuxNode(Node):
             < self.heading_yaw_rate_deadband_rad_s
             else self.yaw_rate
         )
-
+        #Control PD
         target = (
             self.heading_kp * effective_error
             - self.heading_kd * effective_rate
@@ -806,7 +745,7 @@ class SteeringCommandMuxNode(Node):
     # ------------------------------------------------------------------
     # Ejecuta la jerarquía completa de prioridades:
     #   1. MANUAL_TURN
-    #   2. MANUAL_SETTLE
+    #   2. Liberación manual: centrado inmediato
     #   3. AUTONOMOUS_ASSIST
     #   4. HEADING_HOLD
     #   5. USER_GUIDED / ODOM_DEGRADED
@@ -849,123 +788,44 @@ class SteeringCommandMuxNode(Node):
                     'NEW_MANUAL_TURN'
                 )
 
-            output = self.apply_output_dynamics(
+            # PRIORIDAD HUMANA ABSOLUTA.
+            # Mientras el botón está pulsado, la orden humana pasa
+            # directamente al servo, sin rampa ni correcciones automáticas.
+            output = clamp(
                 self.human_steer,
-                self.manual_slew_rate_rad_s,
-                dt,
+                -self.max_steer_rad,
+                self.max_steer_rad,
             )
+            self.output_cmd = output
 
-            source = 'HUMAN_DIRECTION'
+            source = 'HUMAN_DIRECTION_DIRECT'
             human_priority = True
 
         # --------------------------------------------------------------
         # 2) Inicio del recentrado
         # --------------------------------------------------------------
-        # Al desaparecer la orden manual comienza una fase de transición suave.
+        # Al desaparecer la orden manual se centra inmediatamente la rueda.
         # --------------------------------------------------------------
         # 2) Al soltar la flecha/botón, empezar centrado.
         # --------------------------------------------------------------
         elif self.state == self.MANUAL_TURN:
+            # Al soltar el botón, volver inmediatamente al centro.
+            # No se aplica rampa ni contravolante por yaw.
+            self.output_cmd = 0.0
+            output = 0.0
+
+            self.invalidate_heading_reference(
+                'MANUAL_BUTTON_RELEASED'
+            )
+
             self.change_state(
-                self.MANUAL_SETTLE,
+                self.USER_GUIDED,
                 now_sec,
                 'HUMAN_DIRECTION_RELEASED',
             )
 
-            output = self.apply_output_dynamics(
-                0.0,
-                self.settle_slew_rate_rad_s,
-                dt,
-            )
-
-            source = 'SETTLE_START'
-            human_priority = True
-
-        # --------------------------------------------------------------
-        # 3) Recentrado y captura del nuevo rumbo
-        # --------------------------------------------------------------
-        # Se espera a que la rueda esté prácticamente centrada y el yaw sea estable
-        # antes de fijar la nueva referencia.
-        # --------------------------------------------------------------
-        # 3) Centrado progresivo y captura del nuevo rumbo.
-        # --------------------------------------------------------------
-        elif self.state == self.MANUAL_SETTLE:
-            elapsed = now_sec - self.state_started_at
-
-            if odom_ok:
-                countersteer = clamp(
-                    -self.settle_yaw_rate_gain
-                    * self.yaw_rate,
-                    -self.settle_max_countersteer_rad,
-                    self.settle_max_countersteer_rad,
-                )
-            else:
-                countersteer = 0.0
-
-            output = self.apply_output_dynamics(
-                countersteer,
-                self.settle_slew_rate_rad_s,
-                dt,
-            )
-
-            source = 'SETTLE'
-            human_priority = True
-
-            centered = (
-                abs(output)
-                <= self.settle_center_tolerance_rad
-            )
-
-            yaw_stable = (
-                odom_ok
-                and abs(self.yaw_rate)
-                <= self.settle_yaw_rate_tolerance_rad_s
-            )
-
-            if (
-                elapsed >= self.settle_min_time_s
-                and centered
-                and yaw_stable
-            ):
-                if self.settle_stable_since is None:
-                    self.settle_stable_since = now_sec
-
-                elif (
-                    now_sec - self.settle_stable_since
-                    >= self.settle_stable_time_s
-                ):
-                    self.capture_heading_reference(
-                        now_sec,
-                        'MANUAL_TURN_COMPLETED',
-                    )
-                    self.change_state(
-                        self.HEADING_HOLD,
-                        now_sec,
-                        'NEW_HEADING_CAPTURED',
-                    )
-            else:
-                self.settle_stable_since = None
-
-            if elapsed >= self.settle_timeout_s:
-                if odom_ok:
-                    self.capture_heading_reference(
-                        now_sec,
-                        'SETTLE_TIMEOUT_CAPTURE_CURRENT_YAW',
-                    )
-                    self.change_state(
-                        self.HEADING_HOLD,
-                        now_sec,
-                        'SETTLE_TIMEOUT',
-                    )
-                else:
-                    self.invalidate_heading_reference(
-                        'SETTLE_TIMEOUT_NO_ODOM'
-                    )
-                    self.change_state(
-                        self.ODOM_DEGRADED,
-                        now_sec,
-                        'SETTLE_TIMEOUT_NO_ODOM',
-                    )
+            source = 'CENTER_AFTER_MANUAL'
+            human_priority = False
 
         # --------------------------------------------------------------
         # 4) Asistencia automática
@@ -1221,7 +1081,6 @@ class SteeringCommandMuxNode(Node):
             f'h_ref={self.heading_reference:+.3f} '
             f'ref_valid={self.heading_reference_valid} '
             f'e_h={heading_error:+.3f} '
-            f'warning_only_stop_topic={self.stop_requested} '
             f'out={servo_output:+.3f}'
         )
 

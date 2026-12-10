@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Safe conversion of sensor_msgs/Image without cv_bridge.
+"""Conversión segura de sensor_msgs/Image sin cv_bridge.
 
-ROS Jazzy's cv_bridge binary may be built against NumPy 1.x while a user-level
-NumPy 2.x shadows the system package.  Converting directly from the message
-buffer avoids that binary ABI dependency and is also cheaper for depth images.
+El binario cv_bridge de ROS Jazzy puede estar compilado para NumPy 1.x mientras
+una instalación de usuario de NumPy 2.x sustituye al paquete del sistema.
+Convertir directamente el búfer del mensaje evita esa dependencia binaria ABI
+y resulta también más económico para las imágenes de profundidad.
 """
 
 from __future__ import annotations

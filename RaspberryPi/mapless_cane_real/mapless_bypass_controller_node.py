@@ -50,19 +50,16 @@ from std_srvs.srv import Trigger
 
 # Limita un valor al intervalo indicado para mantener órdenes y magnitudes
 # dentro de rangos seguros.
-
 def clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
 
 # Normaliza un ángulo al intervalo [-pi, pi].
-
 def wrap_angle(angle: float) -> float:
     return math.atan2(math.sin(angle), math.cos(angle))
 
 
 # Extrae el ángulo de guiñada de un cuaternión de orientación ROS.
-
 def yaw_from_quaternion(q) -> float:
     siny_cosp = 2.0 * (q.w * q.z + q.x * q.y)
     cosy_cosp = 1.0 - 2.0 * (q.y * q.y + q.z * q.z)
@@ -84,7 +81,7 @@ class ArcCandidate:
     clearance: float
     observed_ratio: float
     collision_distance: float
-    score: float
+    # La puntuación del planner (campo 5) es diagnóstica; no se almacena aquí.
     far_clearance: float
     tail_clearance: float
 
@@ -103,16 +100,9 @@ class MaplessBypassControllerNode(Node):
     PASS_OBSTACLE = 'PASS_OBSTACLE'
     RETURN_LINE = 'RETURN_LINE'
 
-    HAPTIC_NONE = 0
-    HAPTIC_LEFT = 1
-    HAPTIC_RIGHT = 2
-    HAPTIC_SLOW = 3
-    HAPTIC_DANGER = 4
-    HAPTIC_RETURN_COMPLETE = 5
-    HAPTIC_LOCALIZATION_LOST = 6
 
     CANDIDATE_WIDTH = 8
-    TRACK_WIDTH = 5  # valid, x_local, y_local, radius, quality
+    TRACK_WIDTH = 5  # válido, x_local, y_local, radio, calidad
 
     def __init__(self) -> None:
         super().__init__('mapless_bypass_controller_node')
@@ -122,11 +112,10 @@ class MaplessBypassControllerNode(Node):
         # ------------------------------------------------------------------
         # Define topics de odometría, dirección, interacción humana, latidos de
         # hardware y temporizaciones de control y vigilancia.
-        # Interfaces and timing.
+        # Interfaces y temporización.
         self.declare_parameter('odom_topic', '/local_odom')
         self.declare_parameter('steering_output_topic', '/assist_steering_cmd')
         self.declare_parameter('human_steer_topic', '/hardware/human_steer_cmd')
-        self.declare_parameter('human_push_topic', '/hardware/user_push_hint')
         self.declare_parameter('manual_turn_active_topic', '/hardware/manual_turn_active')
         self.declare_parameter('reset_local_odom_service', '/reset_local_odom')
         self.declare_parameter('control_rate_hz', 25.0)
@@ -135,10 +124,11 @@ class MaplessBypassControllerNode(Node):
         self.declare_parameter('track_timeout_s', 1.00)
         self.declare_parameter('startup_grace_s', 4.0)
         self.declare_parameter('min_odom_confidence', 0.30)
-        # The strict validity bit from visual odometry may flicker for one or two
-        # frames even though the pose is still usable over a short manoeuvre.
-        # Keep a recent reliable pose snapshot and add temporal hysteresis before
-        # abandoning the captured line.
+        # El bit de validez estricta proveniente de la odometría visual puede 
+        # parpadear durante uno o dos fotogramas, a pesar de que la pose sigue 
+        # siendo utilizable para una maniobra de corta duración. Se debe conservar 
+        # una instantánea reciente y fiable de la pose y aplicar una histéresis 
+        # temporal antes de descartar la línea capturada.
         self.declare_parameter('line_capture_min_confidence', 0.24)
         self.declare_parameter('line_snapshot_max_age_s', 1.60)
         self.declare_parameter('localization_bad_grace_s', 1.20)
@@ -160,10 +150,10 @@ class MaplessBypassControllerNode(Node):
         # ------------------------------------------------------------------
         # Estos parámetros fijan dimensiones, margen de seguridad y límites de
         # magnitud y velocidad de cambio de la dirección.
-        # Robot and servo.
+        # Robot y servo.
         self.declare_parameter('wheelbase_m', 0.275)
-        self.declare_parameter('robot_width_m', 0.30)
-        self.declare_parameter('safety_margin_m', 0.12)
+        self.declare_parameter('robot_width_m', 0.48)
+        self.declare_parameter('safety_margin_m', 0.16)
         self.declare_parameter('max_steer_rad', 0.50)
         self.declare_parameter('max_steer_rate_rad_s', 1.30)
         self.declare_parameter('steer_filter_tau_s', 0.08)
@@ -173,7 +163,7 @@ class MaplessBypassControllerNode(Node):
         # ------------------------------------------------------------------
         # Antes de una evasión se identifica un tramo de avance suficientemente
         # recto para definir una línea de referencia persistente.
-        # Stable user trajectory before the obstacle.
+        # Trayectoria estable del usuario antes del obstáculo.
         self.declare_parameter('stable_heading_yaw_rate_rad_s', 0.18)
         self.declare_parameter('stable_heading_min_speed_m_s', 0.04)
         self.declare_parameter('stable_heading_time_s', 0.28)
@@ -184,9 +174,9 @@ class MaplessBypassControllerNode(Node):
         # ------------------------------------------------------------------
         # Regula cuándo se activa la asistencia y cómo se abre progresivamente
         # la trayectoria para separarse del obstáculo.
-        # Detection and opening.
+        # Detección y apertura.
         self.declare_parameter('minimum_trigger_distance_m', 0.75)
-        self.declare_parameter('emergency_distance_m', 0.38)
+        self.declare_parameter('emergency_distance_m', 0.42)
         self.declare_parameter('open_initial_steer_rad', 0.18)
         self.declare_parameter('open_steer_rad', 0.28)
         self.declare_parameter('open_hold_steer_rad', 0.07)
@@ -195,6 +185,17 @@ class MaplessBypassControllerNode(Node):
         self.declare_parameter('open_edge_follow_when_seen', True)
         self.declare_parameter('open_candidate_extra_steer_rad', 0.08)
         self.declare_parameter('open_candidate_desired_weight', 6.5)
+
+        # Selección geométrica de evasión respecto a la línea original.
+        # No fija un ángulo de evasión: predice el resultado de cada arco y
+        # prefiere el paso seguro que menos desvíe al usuario de su trayectoria.
+        self.declare_parameter('open_route_prediction_min_m', 0.55)
+        self.declare_parameter('open_route_prediction_speed_gain_s', 0.55)
+        self.declare_parameter('open_route_prediction_max_m', 1.00)
+        self.declare_parameter('open_route_lateral_weight', 5.0)
+        self.declare_parameter('open_route_heading_weight', 1.4)
+        self.declare_parameter('open_route_steer_weight', 0.8)
+        self.declare_parameter('open_useful_clearance_m', 0.85)
         self.declare_parameter('open_min_time_s', 0.45)
         self.declare_parameter('open_min_progress_m', 0.24)
         self.declare_parameter('open_lateral_min_m', 0.34)
@@ -210,8 +211,8 @@ class MaplessBypassControllerNode(Node):
         # ------------------------------------------------------------------
         # La decisión izquierda/derecha se basa en la calidad global de cada
         # corredor y puede cambiar antes de que la maniobra quede comprometida.
-        # Compare complete left/right corridor quality.  The selected side may
-        # still change before commitment when the opposite gap is clearly wider.
+        # Comparar la calidad de ambos corredores completos. El lado seleccionado puede
+        # cambiar antes de comprometer la maniobra si el hueco opuesto es claramente más ancho.
         self.declare_parameter('side_summary_timeout_s', 1.20)
         self.declare_parameter('side_choice_score_margin', 0.18)
         self.declare_parameter('side_choice_switch_margin', 0.55)
@@ -230,18 +231,18 @@ class MaplessBypassControllerNode(Node):
         # ------------------------------------------------------------------
         # Los sensores laterales deben mostrar una caída real respecto a la
         # distancia inicial para confirmar que el obstáculo está siendo bordeado.
-        # Baseline-relative side detection.  The release threshold is deliberately
-        # above the absolute detection threshold, creating real hysteresis.
+        # Detección lateral relativa a la línea base. El umbral de liberación es deliberadamente
+        # superior al de detección absoluta, generando una histéresis real.
         self.declare_parameter('side_seen_drop_m', 0.18)
         self.declare_parameter('side_seen_absolute_m', 0.72)
         self.declare_parameter('side_seen_confirm_s', 0.12)
         self.declare_parameter('side_release_absolute_m', 0.92)
         self.declare_parameter('side_release_drop_m', 0.22)
         self.declare_parameter('side_lost_confirm_s', 0.30)
-        # A short-range side sensor often loses its echo immediately after the
-        # rear edge of a compact obstacle.  Version 5 accepts that dropout only
-        # when the obstacle was genuinely seen, the distance reached a minimum,
-        # then rose by a meaningful amount before the echo disappeared.
+        # Un sensor lateral de corto alcance suele perder el eco justo después del
+        # borde posterior de un obstáculo compacto. La versión 5 acepta esa pérdida solo
+        # si el obstáculo fue realmente detectado, la distancia alcanzó un mínimo
+        # y después aumentó de forma significativa antes de desaparecer el eco.
         self.declare_parameter('side_exit_rise_from_min_m', 0.16)
         self.declare_parameter('side_exit_min_last_distance_m', 0.48)
         self.declare_parameter('side_exit_invalid_confirm_s', 0.25)
@@ -258,9 +259,10 @@ class MaplessBypassControllerNode(Node):
         # ------------------------------------------------------------------
         # Durante PASS_OBSTACLE se mantiene separación lateral y se utiliza la
         # memoria geométrica de corta duración como evidencia complementaria.
-        # Passing with short-lived obstacle memory.
+        # Paso con memoria de obstáculos de corta duración.
         self.declare_parameter('pass_hold_away_steer_rad', 0.11)
         self.declare_parameter('pass_max_toward_object_steer_rad', 0.02)
+        self.declare_parameter('pass_fallback_max_heading_error_rad', 0.55)
         self.declare_parameter('pass_rear_clearance_m', 0.30)
         self.declare_parameter('pass_min_total_progress_m', 0.75)
         self.declare_parameter('pass_unconfirmed_warning_progress_m', 1.45)
@@ -271,7 +273,7 @@ class MaplessBypassControllerNode(Node):
         # ------------------------------------------------------------------
         # Una vez superado el obstáculo se calcula una reentrada progresiva hacia
         # la línea previamente capturada.
-        # Return to the frozen local line.
+        # Retorno a la línea local fijada.
         self.declare_parameter('return_lookahead_min_m', 0.50)
         self.declare_parameter('return_lookahead_speed_gain_s', 0.65)
         self.declare_parameter('return_lookahead_max_m', 0.95)
@@ -297,10 +299,10 @@ class MaplessBypassControllerNode(Node):
         self.declare_parameter('return_side_guard_soft_m', 0.50)
         self.declare_parameter('return_side_guard_hard_m', 0.28)
         self.declare_parameter('return_side_away_steer_rad', 0.12)
-        # Version 9 uses a real lookahead point on the frozen route line and
-        # evaluates the predicted endpoint of every candidate arc.  A blocked
-        # return therefore becomes a bounded detour, not an arbitrary
-        # least-risk arc that may continue increasing lateral error.
+        # La versión 9 emplea un objetivo de anticipación real en la línea de ruta fijada y
+        # evalúa el extremo predicho de cada arco candidato. Un retorno bloqueado
+        # se convierte así en un desvío acotado, no en un arco arbitrario de menor riesgo
+        # que pueda seguir aumentando el error lateral.
         self.declare_parameter('return_pure_pursuit_weight', 0.78)
         self.declare_parameter('return_prediction_min_m', 0.55)
         self.declare_parameter('return_prediction_speed_gain_s', 0.65)
@@ -319,9 +321,9 @@ class MaplessBypassControllerNode(Node):
         # ------------------------------------------------------------------
         # El bastón no debe ejecutar por sí solo un giro amplio o cambio de rumbo.
         # Si la desviación angular aumenta demasiado, la asistencia se limita.
-        # A passive cane must never autonomously perform a U-turn.  The guard
-        # only limits the servo; it does not brake or remove propulsion from
-        # the user.  Larger route changes remain exclusive to MANUAL_TURN.
+        # Un bastón pasivo nunca debe realizar un giro en U de forma autónoma. La protección
+        # solo limita el servo; no frena ni elimina la propulsión aportada por
+        # el usuario. Los cambios de rumbo amplios quedan reservados a MANUAL_TURN.
         self.declare_parameter('autonomous_turn_soft_limit_rad', 1.00)
         self.declare_parameter('autonomous_turn_hard_limit_rad', 1.30)
         self.declare_parameter('autonomous_turn_unwind_steer_rad', 0.18)
@@ -332,7 +334,7 @@ class MaplessBypassControllerNode(Node):
         # ------------------------------------------------------------------
         # Combina cercanía al comando deseado, clearance, observación, distancia
         # de colisión y continuidad respecto al comando anterior.
-        # Candidate selection.
+        # Selección de candidatos.
         self.declare_parameter('desired_steer_weight', 2.8)
         self.declare_parameter('clearance_reward_weight', 0.90)
         self.declare_parameter('observed_reward_weight', 0.34)
@@ -342,7 +344,6 @@ class MaplessBypassControllerNode(Node):
         self.declare_parameter('min_straight_observed_ratio', 0.18)
         self.declare_parameter('min_fallback_observed_ratio', 0.10)
         self.declare_parameter('last_safe_steer_hold_s', 1.20)
-        self.declare_parameter('slow_speed_threshold_m_s', 0.45)
         self.declare_parameter('emergency_side_soft_m', 0.48)
         self.declare_parameter('emergency_side_hard_m', 0.26)
         self.declare_parameter('emergency_min_escape_steer_rad', 0.20)
@@ -358,19 +359,18 @@ class MaplessBypassControllerNode(Node):
 
         # El latido de hardware puede exigirse en el sistema real y desactivarse
         # durante simulación.
-        # Hardware heartbeat is optional in simulation.
+        # El latido del hardware es opcional en simulación.
         self.declare_parameter('require_hardware_alive', False)
         self.declare_parameter('hardware_timeout_s', 0.50)
 
         # ------------------------------------------------------------------
         # Lectura y almacenamiento de parámetros ROS
         # ------------------------------------------------------------------
-        # Read parameters.
+        # Lectura de parámetros.
         gp = lambda name: self.get_parameter(name).value
         self.odom_topic = str(gp('odom_topic'))
         self.steering_output_topic = str(gp('steering_output_topic'))
         self.human_steer_topic = str(gp('human_steer_topic'))
-        self.human_push_topic = str(gp('human_push_topic'))
         self.manual_turn_active_topic = str(gp('manual_turn_active_topic'))
         self.reset_local_odom_service = str(gp('reset_local_odom_service'))
         self.control_rate_hz = float(gp('control_rate_hz'))
@@ -417,6 +417,15 @@ class MaplessBypassControllerNode(Node):
         self.open_edge_follow_when_seen = bool(gp('open_edge_follow_when_seen'))
         self.open_candidate_extra_steer_rad = float(gp('open_candidate_extra_steer_rad'))
         self.open_candidate_desired_weight = float(gp('open_candidate_desired_weight'))
+        self.open_route_prediction_min_m = float(gp('open_route_prediction_min_m'))
+        self.open_route_prediction_speed_gain_s = float(
+            gp('open_route_prediction_speed_gain_s')
+        )
+        self.open_route_prediction_max_m = float(gp('open_route_prediction_max_m'))
+        self.open_route_lateral_weight = float(gp('open_route_lateral_weight'))
+        self.open_route_heading_weight = float(gp('open_route_heading_weight'))
+        self.open_route_steer_weight = float(gp('open_route_steer_weight'))
+        self.open_useful_clearance_m = float(gp('open_useful_clearance_m'))
         self.open_min_time_s = float(gp('open_min_time_s'))
         self.open_min_progress_m = float(gp('open_min_progress_m'))
         self.open_lateral_min_m = float(gp('open_lateral_min_m'))
@@ -458,6 +467,9 @@ class MaplessBypassControllerNode(Node):
 
         self.pass_hold_away_steer_rad = float(gp('pass_hold_away_steer_rad'))
         self.pass_max_toward_object_steer_rad = float(gp('pass_max_toward_object_steer_rad'))
+        self.pass_fallback_max_heading_error_rad = float(
+            gp('pass_fallback_max_heading_error_rad')
+        )
         self.pass_rear_clearance_m = float(gp('pass_rear_clearance_m'))
         self.pass_min_total_progress_m = float(gp('pass_min_total_progress_m'))
         self.pass_unconfirmed_warning_progress_m = float(gp('pass_unconfirmed_warning_progress_m'))
@@ -511,7 +523,6 @@ class MaplessBypassControllerNode(Node):
         self.min_straight_observed_ratio = float(gp('min_straight_observed_ratio'))
         self.min_fallback_observed_ratio = float(gp('min_fallback_observed_ratio'))
         self.last_safe_steer_hold_s = float(gp('last_safe_steer_hold_s'))
-        self.slow_speed_threshold_m_s = float(gp('slow_speed_threshold_m_s'))
         self.emergency_side_soft_m = float(gp('emergency_side_soft_m'))
         self.emergency_side_hard_m = float(gp('emergency_side_hard_m'))
         self.emergency_min_escape_steer_rad = float(gp('emergency_min_escape_steer_rad'))
@@ -527,7 +538,7 @@ class MaplessBypassControllerNode(Node):
         # ------------------------------------------------------------------
         # Estado de pose, entradas humanas y percepción
         # ------------------------------------------------------------------
-        # Pose and input state.
+        # Pose y estado de las entradas.
         self.x = 0.0
         self.y = 0.0
         self.yaw = 0.0
@@ -538,7 +549,6 @@ class MaplessBypassControllerNode(Node):
         self.odom_confidence = 0.0
         self.odom_stamp: Optional[float] = None
         self.human_steer = 0.0
-        self.human_push = 0.0
         self.manual_turn_active = False
 
         self.candidates: list[ArcCandidate] = []
@@ -548,8 +558,8 @@ class MaplessBypassControllerNode(Node):
         self.arc_emergency = False
 
         # Resumen agregado de la calidad de los corredores izquierdo y derecho.
-        # Planner side summary: left/right aggregate scores, far and tail gap
-        # clearances, best steering and viable fractions.
+        # Resumen lateral del planificador: puntuaciones agregadas izquierda/derecha,
+        # separación lejana y final, mejor dirección y fracción de arcos viables.
         self.side_summary = [-1e6, -1e6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         self.side_summary_stamp: Optional[float] = None
         self.side_switch_candidate_sign = 0
@@ -567,7 +577,7 @@ class MaplessBypassControllerNode(Node):
 
         # Estado del obstáculo seguido por el planner y copia bloqueada al inicio
         # de la maniobra para mantener una referencia consistente.
-        # Current obstacle track from planner and locked track for the manoeuvre.
+        # Obstáculo seguido por el planificador y referencia bloqueada para la maniobra.
         self.track_valid = False
         self.track_x_local = 0.0
         self.track_y_local = 0.0
@@ -580,7 +590,7 @@ class MaplessBypassControllerNode(Node):
         self.locked_obstacle_radius = 0.0
 
         # Línea de referencia del tramo actual y memoria de rumbo estable.
-        # Reference line and stable heading.
+        # Línea de referencia y rumbo estable.
         self.line_valid = False
         self.line_x0 = 0.0
         self.line_y0 = 0.0
@@ -604,9 +614,8 @@ class MaplessBypassControllerNode(Node):
 
         # Estado dedicado al giro manual: durante esta fase el usuario tiene
         # prioridad exclusiva y la línea previa deja de ser válida.
-        # Explicit manual-turn/rebase state.  A route line is never replaced by
-        # an obstacle; only startup and a completed human turn may create one.
-        self.manual_turn_started_at: Optional[float] = None
+        # Estado explícito de giro manual y cambio de origen. Un obstáculo nunca sustituye
+        # una línea de ruta: solo el arranque y un giro humano completado pueden crearla.
         self.manual_turn_release_since: Optional[float] = None
         self.manual_turn_reset_future = None
         self.manual_turn_reset_requested_at: Optional[float] = None
@@ -614,14 +623,13 @@ class MaplessBypassControllerNode(Node):
         self.manual_turn_waiting_for_fresh_odom = False
 
         # Estado actual de la máquina y memoria temporal específica de la maniobra.
-        # State machine and per-manoeuvre memory.
+        # Máquina de estados y memoria de cada maniobra.
         self.state = self.USER_GUIDED
         self.state_start_time = self.now_seconds()
         self.state_start_x = 0.0
         self.state_start_y = 0.0
         self.avoidance_start_x = 0.0
         self.avoidance_start_y = 0.0
-        self.avoidance_start_progress = 0.0
         self.avoidance_start_lateral = 0.0
         self.avoidance_start_heading = 0.0
         self.avoid_sign = 0
@@ -649,6 +657,9 @@ class MaplessBypassControllerNode(Node):
         self.return_best_abs_error = math.inf
         self.return_last_improvement_stamp: Optional[float] = None
         self.return_path_blocked = False
+        self.return_no_immediate_convergence = False
+        self.return_distance_m = 0.0
+        self.return_last_pose_for_distance = None
         self.return_recovery_active = False
         self.avoidance_from_return = False
         self.return_target_valid = False
@@ -677,22 +688,19 @@ class MaplessBypassControllerNode(Node):
         self.startup_stamp = self.now_seconds()
         self.warning_active = False
         self.warning_reason = ''
+        self.safety_event = ''
         self.last_warning_reason = ''
-        self.haptic_latch_until = 0.0
-        self.haptic_latch_pattern = self.HAPTIC_NONE
-        self.last_haptic_reported = -1
 
         # ------------------------------------------------------------------
         # Suscripciones ROS 2
         # ------------------------------------------------------------------
         # Reciben odometría, percepción del planner, sensores laterales, órdenes
         # humanas y estado del hardware.
-        # Subscriptions.
+        # Suscripciones.
         self.create_subscription(Odometry, self.odom_topic, self.odom_callback, 10)
         self.create_subscription(Bool, '/local_odom_valid', self.odom_valid_callback, 10)
         self.create_subscription(Float64, '/local_odom_confidence', self.odom_confidence_callback, 10)
         self.create_subscription(Float64, self.human_steer_topic, self.human_steer_callback, 10)
-        self.create_subscription(Float64, self.human_push_topic, self.human_push_callback, 10)
         self.create_subscription(Bool, self.manual_turn_active_topic, self.manual_turn_active_callback, 10)
         self.create_subscription(Float32MultiArray, '/local_arc_candidates', self.candidates_callback, 10)
         self.create_subscription(Float32MultiArray, '/arc_side_summary', self.side_summary_callback, 10)
@@ -711,12 +719,12 @@ class MaplessBypassControllerNode(Node):
         # ------------------------------------------------------------------
         # Publicadores ROS 2
         # ------------------------------------------------------------------
-        # Se publican dirección asistida, háptica, avisos de seguridad, estado de
+        # Se publican dirección asistida, eventos de navegación, avisos de seguridad, estado de
         # la máquina y distintas variables de diagnóstico geométrico.
-        # Publishers.
+        # Publicadores.
         self.steering_pub = self.create_publisher(Float64, self.steering_output_topic, 10)
-        self.haptic_pub = self.create_publisher(UInt8, '/haptic_pattern', 10)
-        self.stop_pub = self.create_publisher(Bool, '/stop_requested', 10)
+        self.navigation_event_pub = self.create_publisher(String, '/navigation_event', 10)
+        self.safety_event_pub = self.create_publisher(String, '/navigation_safety_event', 10)
         self.warning_pub = self.create_publisher(Bool, '/safety_warning', 10)
         self.warning_reason_pub = self.create_publisher(String, '/safety_warning_reason', 10)
         self.assist_pub = self.create_publisher(Bool, '/assist_active', 10)
@@ -752,7 +760,7 @@ class MaplessBypassControllerNode(Node):
     # Callbacks de entrada
     # =========================================================================
     # ------------------------------------------------------------------
-    # Callbacks
+    # Funciones de recepción de mensajes.
     # ------------------------------------------------------------------
     def odom_callback(self, msg: Odometry) -> None:
         self.x = float(msg.pose.pose.position.x)
@@ -772,8 +780,6 @@ class MaplessBypassControllerNode(Node):
     def human_steer_callback(self, msg: Float64) -> None:
         self.human_steer = float(msg.data)
 
-    def human_push_callback(self, msg: Float64) -> None:
-        self.human_push = float(msg.data)
 
     def manual_turn_active_callback(self, msg: Bool) -> None:
         self.manual_turn_active = bool(msg.data)
@@ -796,7 +802,7 @@ class MaplessBypassControllerNode(Node):
                     clearance=float(data[index + 2]),
                     observed_ratio=float(data[index + 3]),
                     collision_distance=float(data[index + 4]),
-                    score=float(data[index + 5]),
+                    # Campo 5 reservado a score del planner; formato de 8 valores intacto.
                     far_clearance=float(data[index + 6]),
                     tail_clearance=float(data[index + 7]),
                 )
@@ -862,7 +868,7 @@ class MaplessBypassControllerNode(Node):
     # Bucle principal de control
     # =========================================================================
     # ------------------------------------------------------------------
-    # Main loop
+    # Bucle principal.
     # ------------------------------------------------------------------
     # Ejecuta el ciclo de control:
     #   1. actualiza referencias y errores;
@@ -870,7 +876,7 @@ class MaplessBypassControllerNode(Node):
     #   3. respeta prioridad manual;
     #   4. ejecuta la lógica de la máquina de estados;
     #   5. limita y filtra la dirección;
-    #   6. publica dirección, háptica y avisos.
+    #   6. publica dirección, eventos de navegación y avisos.
     def control_callback(self) -> None:
         now = self.get_clock().now()
         now_sec = self.now_seconds()
@@ -878,6 +884,7 @@ class MaplessBypassControllerNode(Node):
         self.last_control_time = now
         self.warning_active = False
         self.warning_reason = ''
+        self.safety_event = ''
 
         self.update_stable_heading(now_sec)
         self.update_line_errors()
@@ -911,9 +918,9 @@ class MaplessBypassControllerNode(Node):
             self.RETURN_LINE,
         )
 
-        # Keep a recent pose snapshot for startup or explicit manual-turn
-        # recovery.  It is never used to replace an existing route line when an
-        # obstacle appears.
+        # Conservar una instantánea reciente de la pose para el arranque o la recuperación
+        # tras un giro manual explícito. Nunca se utiliza para sustituir una línea existente
+        # cuando aparece un obstáculo.
         if self.state == self.USER_GUIDED and localization_usable:
             self.reference_snapshot_valid = True
             self.reference_snapshot_x = self.x
@@ -942,10 +949,10 @@ class MaplessBypassControllerNode(Node):
             and abs(self.human_steer) >= self.human_override_deadband_rad
         )
 
-        # A u/o command starts a dedicated MANUAL_TURN phase.  Assistance stays
-        # disabled until the user has centred the steering, moved forward with a
-        # stable heading and the local odometry has been rebased.  Obstacles seen
-        # during the corner cannot create a new line or restart avoidance.
+        # Una orden de giro inicia una fase MANUAL_TURN dedicada. La asistencia permanece
+        # desactivada hasta que el usuario centre la dirección, avance con un
+        # rumbo estable y se reinicie el origen de la odometría local. Los obstáculos vistos
+        # durante el giro no pueden crear una línea nueva ni reiniciar la evasión.
         if explicit_turn or fallback_turn:
             if self.state != self.MANUAL_TURN:
                 self.begin_manual_turn(now_sec)
@@ -957,7 +964,7 @@ class MaplessBypassControllerNode(Node):
                 and self.front_collision_distance < self.emergency_distance_m
             ):
                 self.set_warning('MANUAL_TURN_OBSTACLE_CLOSE_HUMAN_REDUCE_SPEED')
-                self.latch_haptic(self.HAPTIC_DANGER, 0.30)
+                self.mark_safety_event('DANGER')
         elif self.state == self.MANUAL_TURN:
             target, decision, assist_active = self.handle_manual_turn(
                 now_sec,
@@ -974,7 +981,7 @@ class MaplessBypassControllerNode(Node):
                 )
                 assist_active = assist_manoeuvre_active
                 decision = 'WARN_ACTUATOR_TIMEOUT_NO_BRAKE'
-                self.latch_haptic(self.HAPTIC_DANGER, 0.45)
+                self.mark_safety_event('DANGER')
             elif (
                 not perception_fresh
                 and (now_sec - self.startup_stamp) > self.startup_grace_s
@@ -990,8 +997,26 @@ class MaplessBypassControllerNode(Node):
                     if assist_manoeuvre_active
                     else 'WARN_PERCEPTION_TIMEOUT_USER_GUIDED'
                 )
-                self.latch_haptic(self.HAPTIC_DANGER, 0.45)
+                self.mark_safety_event('DANGER')
             elif assist_manoeuvre_active and not localization_good:
+                # RETURN_LINE necesita una pose fiable para corregir e_y/e_theta.
+                # Nunca ejecutar compute_state_control(..., True) con odometría
+                # inválida: producía giros de hasta +/-0.5 rad con conf~0.02.
+                # Se conserva la referencia, pero se suspende la corrección.
+                if self.state == self.RETURN_LINE:
+                    # Aunque la odometría esté degradada, RETURN_LINE debe
+                    # seguir evaluando la percepción frontal para poder
+                    # reaccionar ante un segundo obstáculo real.
+                    #
+                    # compute_state_control(..., False) comprobará primero el
+                    # obstáculo. Si no existe uno confirmado, suspenderá el
+                    # retorno geométrico y devolverá dirección centrada.
+                    target, decision, assist_active = self.compute_state_control(
+                        now_sec,
+                        False,
+                    )
+                else:
+                    pass  # Las otras maniobras conservan su tratamiento anterior.
                 bad_duration = (
                     0.0
                     if self.localization_bad_since is None
@@ -1002,7 +1027,11 @@ class MaplessBypassControllerNode(Node):
                     and odom_fresh
                     and bad_duration <= self.localization_line_invalidate_s
                 )
-                if retain_line:
+                if self.state == self.RETURN_LINE:
+                    # RETURN_LINE ya se ha procesado arriba, incluyendo la
+                    # detección de nuevos obstáculos aun con odometría degradada.
+                    pass
+                elif retain_line:
                     target, inner_decision, assist_active = self.compute_state_control(
                         now_sec, True
                     )
@@ -1017,7 +1046,7 @@ class MaplessBypassControllerNode(Node):
                             f'WARN_ODOM_DEGRADED_ROUTE_LINE_RETAINED::'
                             f'{inner_decision}'
                         )
-                        self.latch_haptic(self.HAPTIC_LOCALIZATION_LOST, 0.25)
+                        self.mark_safety_event('LOCALIZATION_LOST')
                 else:
                     self.set_warning('LOCAL_ODOMETRY_UNRELIABLE_REACTIVE_ONLY')
                     if (
@@ -1031,7 +1060,7 @@ class MaplessBypassControllerNode(Node):
                         'WARN_LOCAL_ODOMETRY_LOST_REACTIVE_GUIDANCE_'
                         'ROUTE_LINE_SUSPENDED'
                     )
-                    self.latch_haptic(self.HAPTIC_LOCALIZATION_LOST, 0.50)
+                    self.mark_safety_event('LOCALIZATION_LOST')
             else:
                 target, decision, assist_active = self.compute_state_control(
                     now_sec, localization_good
@@ -1043,15 +1072,11 @@ class MaplessBypassControllerNode(Node):
         target = self.apply_autonomous_turn_guard(target, assist_active, now_sec)
         self.theta_cmd = self.rate_limited_filter(target, self.theta_cmd, dt)
 
-        haptic = self.current_haptic(now_sec)
-        if self.warning_active and haptic == self.HAPTIC_NONE:
-            haptic = self.HAPTIC_DANGER
-        elif self.speed > self.slow_speed_threshold_m_s and assist_manoeuvre_active:
-            haptic = max(haptic, self.HAPTIC_SLOW)
-
         self.steering_pub.publish(Float64(data=float(self.theta_cmd)))
-        self.haptic_pub.publish(UInt8(data=int(haptic)))
-        self.stop_pub.publish(Bool(data=False))
+        # Los avisos que no tienen clasificación específica conservan el aviso general.
+        if self.warning_active and not self.safety_event:
+            self.safety_event = ('LOCALIZATION_LOST' if any(k in self.warning_reason for k in ('LOCALIZATION', 'ODOMETRY', 'ODOM_')) else 'DANGER')
+        self.safety_event_pub.publish(String(data=self.safety_event))
         self.warning_pub.publish(Bool(data=bool(self.warning_active)))
         self.warning_reason_pub.publish(String(data=self.warning_reason))
         self.assist_pub.publish(Bool(data=bool(assist_active)))
@@ -1061,7 +1086,6 @@ class MaplessBypassControllerNode(Node):
         self.heading_pub.publish(Float64(data=float(self.heading_error)))
         self.publish_geometry_debug()
 
-        self.report_haptic_change(haptic)
         self.report_warning_change()
 
         side_valid, side_dist, side_clear = self.relevant_side_measurement()
@@ -1087,7 +1111,7 @@ class MaplessBypassControllerNode(Node):
             f'locked_obs={obs_text} '
             f'gap_scores(L={self.last_side_choice_left_score:.2f},'
             f'R={self.last_side_choice_right_score:.2f}) '
-            f'return_blocked={self.return_path_blocked} '
+            f'return_blocked={self.return_path_blocked} return_no_gain={self.return_no_immediate_convergence} return_dist={self.return_distance_m:.2f}m '
             f'return_recovery={self.return_recovery_active} '
             f'from_return={self.avoidance_from_return} '
             f'return_target=({self.return_target_x:.2f},{self.return_target_y:.2f}) '
@@ -1105,7 +1129,7 @@ class MaplessBypassControllerNode(Node):
     # Máquina de estados
     # =========================================================================
     # ------------------------------------------------------------------
-    # State machine
+    # Máquina de estados.
     # ------------------------------------------------------------------
     # Implementa la lógica principal de transición y control para los estados:
     # USER_GUIDED, AVOID_OPEN, PASS_OBSTACLE y RETURN_LINE.
@@ -1116,6 +1140,108 @@ class MaplessBypassControllerNode(Node):
             math.isfinite(self.front_collision_distance)
             and self.front_collision_distance < self.trigger_distance
         )
+
+        # Confirmación temporal del obstáculo frontal.
+        # Una única lectura RGB-D corta no debe iniciar una evasión autónoma.
+        if obstacle_near:
+            if getattr(self, 'front_obstacle_since', None) is None:
+                self.front_obstacle_since = now_sec
+        else:
+            self.front_obstacle_since = None
+
+        obstacle_near_confirmed = (
+            obstacle_near
+            and self.front_obstacle_since is not None
+            and (now_sec - self.front_obstacle_since) >= self.front_clear_confirm_s
+        )
+
+        # ------------------------------------------------------------------
+        # Fusión multisensor para confirmar un obstáculo frontal REAL.
+        #
+        # front_collision_distance aporta la detección frontal y su persistencia,
+        # pero no tiene autoridad suficiente por sí sola para iniciar AVOID_OPEN.
+        #
+        # Se exige además coherencia con:
+        #   - el arco frontal del planner, O
+        #   - un track RGB-D fiable, fresco y situado delante del bastón.
+        # ------------------------------------------------------------------
+
+        # 1) Evidencia del planner frontal.
+        planner_front_blocked = (
+            straight is not None
+            and straight.observed_ratio >= self.min_straight_observed_ratio
+            and math.isfinite(straight.collision_distance)
+            and straight.collision_distance < self.trigger_distance
+        )
+
+        # 2) Evidencia del tracker RGB-D.
+        track_fresh = (
+            self.track_stamp is not None
+            and (now_sec - self.track_stamp) <= self.track_timeout_s
+        )
+
+        reliable_front_track = False
+
+        if (
+            self.track_valid
+            and track_fresh
+            and self.track_quality >= self.tracked_obstacle_min_quality
+            and self.have_odom
+        ):
+            dx_track = self.track_x_local - self.x
+            dy_track = self.track_y_local - self.y
+
+            # Coordenadas del obstáculo respecto al bastón.
+            track_x_robot = (
+                math.cos(self.yaw) * dx_track
+                + math.sin(self.yaw) * dy_track
+            )
+            track_y_robot = (
+                -math.sin(self.yaw) * dx_track
+                + math.cos(self.yaw) * dy_track
+            )
+
+            track_radius = max(0.08, self.track_radius)
+
+            # Corredor frontal físico:
+            # semianchura del bastón + margen de seguridad + radio del objeto.
+            track_front_half_width = (
+                0.5 * self.robot_width_m
+                + self.safety_margin_m
+                + track_radius
+            )
+
+            reliable_front_track = (
+                track_x_robot > 0.0
+                and track_x_robot
+                    < self.trigger_distance + track_radius
+                and abs(track_y_robot) <= track_front_half_width
+            )
+
+        # Decisión final de entrada en evasión.
+        #
+        # Se necesita:
+        #   detección frontal persistente
+        #   +
+        #   evidencia independiente del planner o del tracker.
+        # Confirmación FINAL para iniciar una evasión autónoma.
+        #
+        # Para evitar falsos giros por una caída de front_collision
+        # (por ejemplo 0.12-0.18 m con 0/17 arcos y track=none), la entrada desde
+        # USER_GUIDED a AVOID_OPEN requiere ahora:
+        #
+        #   1) detección frontal persistente en el tiempo, Y
+        #   2) un obstáculo RGB-D geométricamente fiable, fresco y situado
+        #      realmente delante del bastón.
+        #
+        # planner_front_blocked se conserva como información diagnóstica y para
+        # el resto de la navegación, pero no confirma por sí solo una nueva
+        # evasión autónoma.
+        front_obstacle_confirmed = (
+            obstacle_near_confirmed
+            and reliable_front_track
+        )
+
         emergency = self.arc_emergency or (
             math.isfinite(self.front_collision_distance)
             and self.front_collision_distance < self.emergency_distance_m
@@ -1154,18 +1280,28 @@ class MaplessBypassControllerNode(Node):
                 and (now_sec - self.forward_motion_since) >= self.stable_heading_time_s
             )
 
-            if not straight_observed and not obstacle_near:
+            if not straight_observed and not front_obstacle_confirmed:
                 self.set_warning('STRAIGHT_CORRIDOR_INSUFFICIENTLY_OBSERVED')
-                self.latch_haptic(self.HAPTIC_DANGER, 0.35)
+                self.mark_safety_event('DANGER')
                 return 0.0, 'WARN_CORRIDOR_NOT_OBSERVED_USER_CONTINUES', False
 
-            if obstacle_near and not moving_forward:
+            if obstacle_near and not front_obstacle_confirmed:
+                return (
+                    0.0,
+                    'FRONT_EVIDENCE_NOT_CONFIRMED_KEEP_STRAIGHT'
+                    f'::temporal={obstacle_near_confirmed}'
+                    f'::planner={planner_front_blocked}'
+                    f'::track={reliable_front_track}',
+                    False,
+                )
+
+            if front_obstacle_confirmed and not moving_forward:
                 return 0.0, 'OBSTACLE_DETECTED_BUT_USER_STOPPED', False
 
-            if obstacle_near:
-                # Obstacles never create or replace a route line.  The current
-                # segment was established at startup or after an explicit human
-                # turn and is reused by every avoidance on that street.
+            if front_obstacle_confirmed:
+                # Los obstáculos nunca crean ni sustituyen una línea de ruta. El segmento actual
+                # se estableció al arrancar o después de un giro humano explícito
+                # y se reutiliza en todas las evasiones del mismo tramo.
                 self.reactive_only_mode = not self.line_valid
                 if not self.line_valid:
                     self.get_logger().warn(
@@ -1174,7 +1310,7 @@ class MaplessBypassControllerNode(Node):
                     )
                 if not self.start_avoidance(now_sec):
                     self.set_warning('NO_ESCAPE_SIDE_FOUND')
-                    self.latch_haptic(self.HAPTIC_DANGER, 0.50)
+                    self.mark_safety_event('DANGER')
                     return self.least_risk_candidate(), 'WARN_NO_ESCAPE_SIDE_LEAST_RISK', True
                 desired = self.compute_progressive_open_command(now_sec)
                 return self.select_open_candidate(
@@ -1183,11 +1319,63 @@ class MaplessBypassControllerNode(Node):
 
             return 0.0, 'USER_CONTROLS_DIRECTION_AND_SPEED', False
 
-        # No-brake fallback.  We continue steering to the least risky arc, but
-        # do not advance the state machine on an unvalidated trajectory.
+        # Alternativa sin freno: se mantiene la dirección hacia el arco de menor riesgo,
+        # pero no se avanza en la máquina de estados sobre una trayectoria no validada.
         if not self.valid_candidates():
+
+            # Protección específica durante PASS_OBSTACLE:
+            # si todos los arcos RGB-D son inválidos y el lateral correspondiente
+            # al obstáculo está demasiado próximo, la prioridad inmediata es
+            # recuperar separación lateral. No dejamos esta situación únicamente
+            # al selector de escape genérico.
+            if self.state == self.PASS_OBSTACLE:
+                side_valid, side_distance, _side_clear = (
+                    self.relevant_side_measurement()
+                )
+
+                if (
+                    side_valid
+                    and math.isfinite(side_distance)
+                    and side_distance < self.side_soft_distance_m
+                    and self.avoid_sign != 0
+                ):
+                    # Zona HARD: separación lateral crítica.
+                    # Usamos al menos el giro mínimo de emergencia alejándonos
+                    # del lado donde está el obstáculo.
+                    if side_distance < self.side_hard_distance_m:
+                        escape_magnitude = max(
+                            self.emergency_min_escape_steer_rad,
+                            self.side_keepaway_steer_rad,
+                        )
+                        reason = 'PASS_ZERO_VALID_HARD_SIDE_ESCAPE'
+
+                    # Zona SOFT: todavía hay margen, pero no permitimos que el
+                    # escape genérico vuelva a dirigir el bastón hacia el objeto.
+                    else:
+                        escape_magnitude = max(
+                            self.pass_hold_away_steer_rad,
+                            self.side_keepaway_steer_rad,
+                        )
+                        reason = 'PASS_ZERO_VALID_SOFT_SIDE_ESCAPE'
+
+                    command = self.avoid_sign * escape_magnitude
+                    command = clamp(
+                        command,
+                        -self.max_steer_rad,
+                        self.max_steer_rad,
+                    )
+
+                    self.set_warning(reason)
+                    self.mark_safety_event('DANGER')
+
+                    return (
+                        self.remember_safe_steer(command),
+                        reason,
+                        True,
+                    )
+
             self.set_warning('NO_FULLY_VALID_ARC_EMERGENCY_ESCAPE')
-            self.latch_haptic(self.HAPTIC_DANGER, 0.40)
+            self.mark_safety_event('DANGER')
             return (
                 self.compute_emergency_escape_command(),
                 'WARN_NO_VALID_ARC_EMERGENCY_ESCAPE',
@@ -1217,27 +1405,71 @@ class MaplessBypassControllerNode(Node):
             )
             front_clear_confirmed = self.front_clear_confirmed(now_sec)
             track_entry_ready = self.tracked_obstacle_ready_for_pass_entry()
-            # A real side contact is itself positive evidence that the opening
-            # phase succeeded.  In v5, line=False forced relative errors to zero,
-            # so the controller could see and completely pass the obstacle while
-            # remaining trapped forever in AVOID_OPEN.
+            # Un contacto lateral real es por sí mismo evidencia positiva de que la fase
+            # de apertura tuvo éxito. En la versión 5, line=False anulaba los errores relativos,
+            # de modo que el controlador podía detectar y superar totalmente el obstáculo
+            # sin conseguir abandonar AVOID_OPEN.
             open_enough = line_open_enough or self.side_seen or track_entry_ready
 
-            # The side profile may already contain the complete rear edge before
-            # PASS_OBSTACLE is entered.  Do not wait for an artificial extra state:
-            # start the return immediately when the obstacle is demonstrably over.
+            # El perfil lateral puede contener ya todo el borde posterior antes de entrar
+            # en PASS_OBSTACLE. No esperar un estado adicional artificial:
+            # iniciar el retorno cuando se demuestre que el obstáculo ha quedado atrás.
+            # AVOID_OPEN también puede terminar directamente en RETURN_LINE
+            # si el borde trasero ya se detectó durante la apertura. Aplicamos
+            # el mismo criterio que en PASS_OBSTACLE: mientras exista una
+            # referencia geométrica del obstáculo, esa geometría debe confirmar
+            # que el obstáculo completo ha quedado detrás.
+            geometry_available_for_direct_return = (
+                self.locked_obstacle_relative() is not None
+            )
+            geometry_passed_for_direct_return = (
+                self.obstacle_passed_by_geometry()
+            )
+            rear_clear_for_direct_return = (
+                geometry_passed_for_direct_return
+                if geometry_available_for_direct_return
+                else self.side_exit_confirmed
+            )
+
+            # El retorno directo desde AVOID_OPEN solo es admisible si,
+            # además de haber superado el obstáculo, el bastón está
+            # razonablemente alineado con la línea original.
+            #
+            # Sin esta condición era posible entrar directamente en RETURN_LINE
+            # con errores angulares muy grandes, saltándose la comprobación de
+            # alineación existente en PASS_OBSTACLE.
+            direct_return_heading_ok = (
+                not self.line_valid
+                or abs(self.heading_error)
+                <= self.pass_fallback_max_heading_error_rad
+            )
+
             direct_return_ready = (
-                self.side_exit_confirmed
+                rear_clear_for_direct_return
                 and front_clear_confirmed
                 and progress >= self.pass_min_total_progress_m
+                and direct_return_heading_ok
             )
+
             if direct_return_ready:
                 if self.line_valid:
                     self.change_state(self.RETURN_LINE, now_sec)
-                    return self.compute_return_command(), 'SIDE_REAR_EDGE_DIRECT_START_RETURN', True
-                self.release_to_user(now_sec, reason='REACTIVE_AVOIDANCE_COMPLETE_NO_LINE')
-                self.latch_haptic(self.HAPTIC_RETURN_COMPLETE, 0.30)
-                return 0.0, 'SIDE_REAR_EDGE_COMPLETE_RELEASE_NO_LINE', False
+                    return (
+                        self.compute_return_command(),
+                        'SIDE_REAR_EDGE_DIRECT_START_RETURN',
+                        True,
+                    )
+
+                self.release_to_user(
+                    now_sec,
+                    reason='REACTIVE_AVOIDANCE_COMPLETE_NO_LINE',
+                )
+                self.emit_navigation_event('AVOIDANCE_COMPLETE')
+                return (
+                    0.0,
+                    'SIDE_REAR_EDGE_COMPLETE_RELEASE_NO_LINE',
+                    False,
+                )
 
             can_enter_pass = (
                 elapsed >= self.open_min_time_s
@@ -1250,9 +1482,9 @@ class MaplessBypassControllerNode(Node):
                 self.change_state(self.PASS_OBSTACLE, now_sec)
                 return self.compute_pass_command(now_sec), 'ENTER_PASS_WITH_CONFIRMED_OBJECT_EVIDENCE', True
 
-            # Do not continue increasing lateral displacement indefinitely while
-            # waiting for side evidence.  Hold a small away command, never a
-            # command towards the obstacle.
+            # No seguir aumentando indefinidamente el desplazamiento lateral mientras
+            # se espera evidencia lateral. Mantener una orden pequeña de alejamiento, nunca
+            # una orden de giro hacia el obstáculo.
             at_open_limit = (
                 relative_lateral >= self.open_lateral_max_m
                 or relative_heading >= self.open_heading_max_rad
@@ -1268,7 +1500,7 @@ class MaplessBypassControllerNode(Node):
                 phase = 'AVOID_OPEN_PROGRESSIVE'
             if emergency:
                 self.set_warning('EMERGENCY_CLEARANCE_SERVO_ESCAPE')
-                self.latch_haptic(self.HAPTIC_DANGER, 0.35)
+                self.mark_safety_event('DANGER')
             if self.side_seen and self.open_edge_follow_when_seen:
                 command = self.select_candidate(
                     desired,
@@ -1294,37 +1526,91 @@ class MaplessBypassControllerNode(Node):
             geometry_passed = self.obstacle_passed_by_geometry()
             total_progress = self.distance_from_avoidance_start()
 
-            # Either consistent local geometry or a strong side-sensor
-            # rear-edge signature may confirm that the obstacle has ended.
-            # Requiring both caused a permanent PASS_OBSTACLE lock whenever local
-            # odometry drifted while the side echo disappeared after rising.
+            # La geometría local coherente o una señal lateral clara del borde posterior
+            # pueden confirmar por separado que el obstáculo ha terminado.
+            # Exigir ambas provocaba un bloqueo permanente en PASS_OBSTACLE cuando la
+            # odometría derivaba y el eco lateral desaparecía tras aumentar la distancia.
             side_passed = self.side_seen and (side_lost or self.side_exit_confirmed)
+
+            # Si todavía conservamos una referencia geométrica válida del
+            # obstáculo, no iniciar RETURN_LINE únicamente porque el sensor
+            # lateral haya detectado el borde trasero. La geometría debe
+            # confirmar que la parte posterior completa del obstáculo ha
+            # quedado detrás del robot.
+            #
+            # El sensor lateral se mantiene como respaldo cuando ya no existe
+            # una referencia geométrica disponible.
+            geometry_available = self.locked_obstacle_relative() is not None
+
+            # Si se ha perdido la referencia geométrica y debemos confiar en
+            # el borde trasero detectado por el ultrasónico, no comenzar el
+            # retorno mientras el bastón siga excesivamente girado respecto
+            # a la línea original.
+            # Antes de iniciar RETURN_LINE no basta con haber superado
+            # geométricamente el obstáculo: si existe una línea de referencia,
+            # el bastón debe estar razonablemente alineado con ella.
+            #
+            # Antes esta comprobación solo se aplicaba cuando se había perdido
+            # la geometría del obstáculo. Eso permitía entrar en RETURN_LINE
+            # con errores angulares muy grandes cuando geometry_available=True.
+            return_heading_ok = (
+                not self.line_valid
+                or abs(self.heading_error)
+                <= self.pass_fallback_max_heading_error_rad
+            )
+
+            rear_clear_confirmed = (
+                geometry_passed and return_heading_ok
+                if geometry_available
+                else (side_passed and return_heading_ok)
+            )
+
             completed = (
                 total_progress >= self.pass_min_total_progress_m
                 and front_clear_confirmed
-                and (geometry_passed or side_passed)
+                and rear_clear_confirmed
             )
             if completed:
                 if self.line_valid and not self.reactive_only_mode:
                     self.change_state(self.RETURN_LINE, now_sec)
                     return self.compute_return_command(), 'OBSTACLE_CONFIRMED_BEHIND_START_RETURN', True
                 self.release_to_user(now_sec, reason='REACTIVE_AVOIDANCE_COMPLETE_NO_LINE')
-                self.latch_haptic(self.HAPTIC_RETURN_COMPLETE, 0.30)
+                self.emit_navigation_event('AVOIDANCE_COMPLETE')
                 return 0.0, 'REACTIVE_AVOIDANCE_COMPLETE_RELEASE_TO_USER', False
 
             if total_progress >= self.pass_unconfirmed_warning_progress_m and not self.side_seen and not self.locked_obstacle_valid:
                 self.set_warning('PASS_NOT_CONFIRMED_KEEP_AWAY_DO_NOT_RETURN')
-                self.latch_haptic(self.HAPTIC_DANGER, 0.40)
+                self.mark_safety_event('DANGER')
 
-            return self.compute_pass_command(now_sec), 'PASS_HOLD_UNTIL_OBJECT_BEHIND', True
+            pass_reason = 'PASS_HOLD_UNTIL_OBJECT_BEHIND'
+
+            if (
+                self.line_valid
+                and not return_heading_ok
+                and (
+                    geometry_passed
+                    or side_passed
+                )
+            ):
+                pass_reason = 'PASS_ALIGN_BEFORE_RETURN'
+
+            return self.compute_pass_command(now_sec), pass_reason, True
 
         # RETURN_LINE:
         # corrige progresivamente error lateral y angular hasta recuperar la línea
         # de referencia original del tramo.
         if self.state == self.RETURN_LINE:
+            # Un nuevo obstáculo durante el retorno debe estar confirmado
+            # también por una referencia RGB-D geométrica fiable.
+            #
+            # front_collision_distance y arc_emergency proceden del mismo
+            # traversability planner y pueden sufrir caídas espurias. No deben
+            # interrumpir por sí solos una maniobra de retorno que ya está
+            # recuperando correctamente la línea.
             return_obstacle_detected = (
                 obstacle_near
                 and self.front_collision_distance < self.return_replan_front_m
+                and reliable_front_track
             )
 
             if return_obstacle_detected:
@@ -1371,6 +1657,32 @@ class MaplessBypassControllerNode(Node):
                 # una detección momentánea y el contador vuelve a empezar.
                 self.return_obstacle_since = None
 
+            # La detección de un nuevo obstáculo tiene prioridad incluso cuando
+            # la odometría está degradada. Sin embargo, si NO hay un obstáculo
+            # frontal confirmado, no se permite ejecutar el control geométrico
+            # de RETURN_LINE con una pose poco fiable.
+            #
+            # De este modo:
+            #   - un segundo obstáculo real puede interrumpir RETURN_LINE;
+            #   - un flicker de odometría no genera correcciones fuertes de
+            #     e_y/e_theta basadas en una pose poco fiable;
+            #   - la línea original se conserva mientras se recupera la
+            #     localización.
+            if not localization_good:
+                self.set_warning(
+                    'RETURN_SUSPENDED_UNRELIABLE_ODOMETRY'
+                )
+                self.return_stable_since = None
+                self.return_last_improvement_stamp = now_sec
+                self.return_recovery_active = False
+                self.return_target_valid = False
+                self.mark_safety_event('LOCALIZATION_LOST')
+                return (
+                    0.0,
+                    'WARN_RETURN_SUSPENDED_UNRELIABLE_ODOMETRY',
+                    True,
+                )
+
             if not self.line_valid:
                 self.release_to_user(now_sec, reason='REFERENCE_LINE_INVALID')
                 return 0.0, 'REFERENCE_LINE_INVALID_RELEASE_CONTROL', False
@@ -1386,7 +1698,7 @@ class MaplessBypassControllerNode(Node):
                     self.release_to_user(
                         now_sec, reason='RETURN_COMPLETE', preserve_route_line=True
                     )
-                    self.latch_haptic(self.HAPTIC_RETURN_COMPLETE, 0.30)
+                    self.emit_navigation_event('AVOIDANCE_COMPLETE')
                     return 0.0, 'RETURN_COMPLETE_RELEASE_TO_USER', False
             else:
                 self.return_stable_since = None
@@ -1394,11 +1706,24 @@ class MaplessBypassControllerNode(Node):
             self.update_return_progress(now_sec)
             command = self.compute_return_command()
             if self.return_path_blocked:
-                self.set_warning('RETURN_PATH_TOWARD_LINE_BLOCKED')
+                self.set_warning('RETURN_NO_VERIFIED_SAFE_ARC')
                 return command, 'RETURN_PATH_BLOCKED_KEEP_REFERENCE', True
+
+            # El retorno no debe prolongarse varios metros en una acera.
+            # Si tras 2.5 m seguimos claramente fuera de la línea,
+            # dejar constancia explícita para diagnóstico.
+            if (
+                self.return_distance_m >= 2.50
+                and abs(self.lateral_error) > 0.12
+            ):
+                self.set_warning('RETURN_TOO_SLOW')
+                return command, 'RETURN_TOO_SLOW_KEEP_RETURNING', True
+
             if self.return_recovery_active:
                 self.set_warning('RETURN_PROGRESS_STALLED_STRONGER_REENTRY')
                 return command, 'RETURN_STALLED_STRONGER_REENTRY', True
+            if self.return_no_immediate_convergence:
+                return command, 'RETURN_ALIGNING_NO_IMMEDIATE_LATERAL_GAIN', True
             return command, 'RETURN_TO_CAPTURED_LINE', True
 
         self.release_to_user(now_sec, reason='UNKNOWN_STATE')
@@ -1408,7 +1733,7 @@ class MaplessBypassControllerNode(Node):
     # Línea de referencia y seguimiento de obstáculo
     # =========================================================================
     # ------------------------------------------------------------------
-    # Reference line and obstacle track
+    # Línea de referencia y seguimiento del obstáculo.
     # ------------------------------------------------------------------
     # Detecta periodos de avance estable y actualiza una estimación suavizada
     # del rumbo del usuario.
@@ -1450,11 +1775,9 @@ class MaplessBypassControllerNode(Node):
         source: str,
         prefer_stable_heading: bool = True,
     ) -> bool:
-        """Create the route line for a street segment.
-
-        This function is intentionally called only during initial startup or
-        after a completed human turn.  Obstacle avoidance never calls it.
-        """
+        """Crea la línea de referencia de un tramo.
+        
+        Esta función solo se llama al arrancar o después de completar un giro humano. La evasión de obstáculos nunca la invoca."""
         current_usable = (
             self.have_odom
             and self.odom_stamp is not None
@@ -1582,7 +1905,6 @@ class MaplessBypassControllerNode(Node):
         self.route_line_source = 'PENDING_MANUAL_TURN'
         self.reactive_only_mode = False
         self.clear_stable_reference_memory()
-        self.manual_turn_started_at = now_sec
         self.manual_turn_release_since = None
         self.manual_turn_reset_future = None
         self.manual_turn_reset_requested_at = None
@@ -1638,7 +1960,7 @@ class MaplessBypassControllerNode(Node):
                     result = self.manual_turn_reset_future.result()
                     reset_ok = bool(result.success)
                     reset_message = str(result.message)
-                except Exception as exc:  # service transport failure
+                except Exception as exc:  # fallo en el transporte del servicio
                     reset_ok = False
                     reset_message = str(exc)
                 self.manual_turn_reset_future = None
@@ -1788,14 +2110,14 @@ class MaplessBypassControllerNode(Node):
         if relative is None:
             return False
         x_robot, _y_robot, radius = relative
-        # The rear of the obstacle, not only its centre, must be behind the robot.
+        # El borde posterior del obstáculo, no solo su centro, debe quedar detrás del robot.
         return (x_robot + radius) <= -self.pass_rear_clearance_m
 
     # =========================================================================
     # Inicio de evasión y evidencia lateral
     # =========================================================================
     # ------------------------------------------------------------------
-    # Start and side evidence
+    # Inicio y evidencia lateral.
     # ------------------------------------------------------------------
     # Inicializa una maniobra de evasión, selecciona lado, registra línea base de
     # sensores laterales y bloquea el obstáculo actual.
@@ -1820,7 +2142,6 @@ class MaplessBypassControllerNode(Node):
         self.side_switch_count = 0
         self.avoidance_start_x = self.x
         self.avoidance_start_y = self.y
-        self.avoidance_start_progress = self.line_progress
         self.avoidance_start_lateral = self.lateral_error
         self.avoidance_start_heading = self.heading_error
         self.side_seen = False
@@ -1841,7 +2162,7 @@ class MaplessBypassControllerNode(Node):
         if keep_reference_line:
             self.planner_clear_memory_pub.publish(Bool(data=True))
         self.change_state(self.AVOID_OPEN, now_sec)
-        self.latch_haptic(self.HAPTIC_LEFT if sign > 0 else self.HAPTIC_RIGHT, 0.35)
+        self.emit_navigation_event('AVOID_LEFT' if sign > 0 else 'AVOID_RIGHT')
         self.get_logger().info(
             f'Avoidance started: sign={sign:+d} object_side={self.object_side} '
             f'side_baseline={self.side_baseline_dist:.2f} valid={self.side_baseline_valid} '
@@ -1854,13 +2175,9 @@ class MaplessBypassControllerNode(Node):
     # Confirma que el obstáculo ha alcanzado el lateral usando una caída
     # persistente respecto a la línea base inicial.
     def update_side_seen(self, now_sec: float) -> None:
-        """Update side-object detection and retain the complete distance profile.
-
-        Version 4 returned immediately after ``side_seen`` became true, so
-        ``side_min_dist`` remained equal to the first detection (0.66 m in the
-        reported log) even though the sensor later reached roughly 0.32 m.
-        Keeping the full profile is essential for recognising the rear edge.
-        """
+        """Actualiza la detección lateral y conserva el perfil completo de distancias.
+        
+        La versión 4 retornaba en cuanto side_seen pasaba a verdadero, por lo que side_min_dist seguía siendo la primera medida (0,66 m en el registro) aunque después el sensor alcanzase aproximadamente 0,32 m. Conservar el perfil completo es esencial para reconocer el borde posterior."""
         valid, distance, _clear = self.relevant_side_measurement()
         if valid and math.isfinite(distance):
             self.side_last_valid_dist = distance
@@ -1917,7 +2234,7 @@ class MaplessBypassControllerNode(Node):
     # Detecta el borde trasero del obstáculo mediante aumento de distancia,
     # condición clear o una secuencia mínimo -> subida -> pérdida de eco.
     def update_side_exit_evidence(self, now_sec: float) -> None:
-        """Confirm a compact obstacle rear edge from valid rise or echo dropout."""
+        """Confirma el borde posterior de un obstáculo compacto mediante aumento de distancia válido o pérdida de eco."""
         if not self.side_seen or self.side_exit_confirmed:
             return
 
@@ -1957,7 +2274,7 @@ class MaplessBypassControllerNode(Node):
                 self.side_lost_since = None
             return
 
-        # Invalid is unknown unless a recent valid profile already showed a
+        # Una lectura inválida es desconocida, salvo que un perfil válido reciente haya mostrado
         # pronounced minimum followed by a rise.
         recent_valid = (
             self.side_last_valid_stamp is not None
@@ -2009,18 +2326,14 @@ class MaplessBypassControllerNode(Node):
     # Generación de comandos
     # =========================================================================
     # ------------------------------------------------------------------
-    # Commands
+    # Órdenes de dirección.
     # ------------------------------------------------------------------
     # Genera una apertura suave cuya magnitud crece con tiempo y progreso en vez
     # de aplicar de forma instantánea el giro máximo.
     def compute_progressive_open_command(self, now_sec: float) -> float:
-        """Open smoothly instead of immediately commanding the full steering.
-
-        The first part of the avoidance uses a small angle and ramps with both
-        elapsed time and travelled distance.  Once the obstacle is detected by
-        the side sensor, the controller switches to edge following rather than
-        continuing to rotate away from the original route.
-        """
+        """Abre suavemente en vez de ordenar inmediatamente toda la dirección.
+        
+        La primera parte de la evasión usa un ángulo pequeño que aumenta con el tiempo y la distancia recorrida. Cuando el sensor lateral detecta el obstáculo, el controlador pasa al seguimiento del borde en lugar de seguir alejándose de la ruta original."""
         if self.side_seen and self.open_edge_follow_when_seen:
             return self.compute_edge_follow_command()
 
@@ -2078,7 +2391,7 @@ class MaplessBypassControllerNode(Node):
     # Genera una orden aproximadamente paralela al obstáculo usando distancia
     # lateral y error de rumbo.
     def compute_edge_follow_command(self) -> float:
-        """Generate a near-parallel command while bordering the obstacle."""
+        """Genera una orden casi paralela mientras se bordea el obstáculo."""
         valid, distance, _clear = self.relevant_side_measurement()
         if self.side_seen and valid and math.isfinite(distance):
             object_sign = 1.0 if self.object_side == 'LEFT' else -1.0
@@ -2101,11 +2414,57 @@ class MaplessBypassControllerNode(Node):
         valid, distance, _clear = self.relevant_side_measurement()
         obstacle_passed = self.obstacle_passed_by_geometry()
 
+        # Cuando ya existe evidencia suficiente de que hemos alcanzado o
+        # superado el borde trasero del obstáculo, PASS_OBSTACLE deja de
+        # priorizar el seguimiento lateral si el bastón continúa demasiado
+        # girado respecto a la línea original.
+        #
+        # Esta condición se aplica aunque todavía exista memoria geométrica
+        # del obstáculo. Antes solo se activaba cuando geometry_available=False,
+        # por lo que podía aparecer PASS_ALIGN_BEFORE_RETURN mientras el mando
+        # seguía siendo generado por compute_edge_follow_command().
+        rear_edge_ready_for_alignment = (
+            obstacle_passed
+            or self.side_exit_confirmed
+        )
+
+        pass_needs_alignment = (
+            self.line_valid
+            and rear_edge_ready_for_alignment
+            and abs(self.heading_error)
+            > self.pass_fallback_max_heading_error_rad
+        )
+
+        if pass_needs_alignment:
+            # heading_error = line_theta - yaw.
+            # Se busca recuperar primero una orientación aproximadamente
+            # paralela a la línea antes de permitir RETURN_LINE.
+            desired = self.parallel_heading_gain * self.heading_error
+
+            # El borde trasero ya ha sido alcanzado/superado. A partir de este
+            # punto PASS_ALIGN no debe corregir el heading a costa de seguir
+            # alejándose lateralmente de la línea original.
+            #
+            # Se conservan los guards laterales actuales para no girar hacia
+            # un peligro realmente presente.
+            desired = self.apply_return_side_guard(desired)
+
+            desired = clamp(desired, -0.28, 0.28)
+
+            # Usamos la selección predictiva de RETURN aunque todavía
+            # permanezcamos en PASS_OBSTACLE. Esta selección evalúa el error
+            # lateral y angular futuro, penaliza el crecimiento de |e_y| y
+            # evita arcos que empeoran la convergencia hacia la línea.
+            #
+            # Importante: esto NO cambia de estado a RETURN_LINE. El heading
+            # gate sigue siendo el que autoriza posteriormente la transición.
+            return self.select_return_candidate(desired)
+
         if self.side_seen and valid and math.isfinite(distance):
             desired = self.compute_edge_follow_command()
         elif not obstacle_passed:
-            # The obstacle left the frontal image before the side sensor saw it.
-            # Keep moving away/parallel instead of progressively centring the wheel.
+            # El obstáculo abandonó la imagen frontal antes de que el sensor lateral lo detectara.
+            # Mantener el alejamiento o paralelismo en lugar de centrar progresivamente la rueda.
             desired = self.avoid_sign * self.pass_hold_away_steer_rad
         else:
             desired = self.parallel_heading_gain * self.heading_error
@@ -2114,33 +2473,106 @@ class MaplessBypassControllerNode(Node):
         if not obstacle_passed:
             desired = self.forbid_toward_object_value(desired)
         desired = clamp(desired, -0.28, 0.28)
-        return self.select_candidate(desired, forbid_toward_object=not obstacle_passed)
+
+        command = self.select_candidate(
+            desired,
+            forbid_toward_object=not obstacle_passed,
+        )
+
+        # El selector de candidatos puede escoger un arco distinto al desired.
+        # Mientras el obstáculo aún no haya quedado geométricamente detrás,
+        # se vuelve a aplicar el límite final para impedir un giro excesivo
+        # hacia el propio obstáculo.
+        if not obstacle_passed:
+            command = self.forbid_toward_object_value(command)
+
+        return clamp(command, -0.28, 0.28)
 
     def update_return_progress(self, now_sec: float) -> None:
-        error = abs(self.lateral_error)
-        if error + self.return_progress_epsilon_m < self.return_best_abs_error:
-            self.return_best_abs_error = error
+        """Supervisa la convergencia hacia la línea durante RETURN_LINE.
+
+        Además del tiempo sin mejora, se utiliza la distancia recorrida durante
+        RETURN. En una acera el bastón debe recuperar la trayectoria original
+        antes de encontrarse otro obstáculo pocos metros después.
+        """
+
+        # -------------------------------------------------------------
+        # 1. Distancia recorrida desde el inicio de RETURN_LINE.
+        # -------------------------------------------------------------
+        if self.return_last_pose_for_distance is not None:
+            px, py = self.return_last_pose_for_distance
+            ds = math.hypot(self.x - px, self.y - py)
+
+            # Ignorar saltos grandes de odometría.
+            if 0.0 <= ds <= 0.20:
+                self.return_distance_m += ds
+
+        self.return_last_pose_for_distance = (self.x, self.y)
+
+        # Si el usuario prácticamente no está avanzando, no penalizar el retorno.
+        if self.speed < 0.08:
             self.return_last_improvement_stamp = now_sec
             self.return_recovery_active = False
             return
+
+        error = abs(self.lateral_error)
+
+        # -------------------------------------------------------------
+        # 2. Registrar el mejor error lateral alcanzado.
+        # -------------------------------------------------------------
+        improved = (
+            error + self.return_progress_epsilon_m
+            < self.return_best_abs_error
+        )
+
+        if improved:
+            self.return_best_abs_error = error
+            self.return_last_improvement_stamp = now_sec
+
         if self.return_last_improvement_stamp is None:
             self.return_last_improvement_stamp = now_sec
             self.return_best_abs_error = error
-            return
-        self.return_recovery_active = (
+
+        # -------------------------------------------------------------
+        # 3. Detección clásica de estancamiento temporal.
+        # -------------------------------------------------------------
+        time_stalled = (
             error > self.return_lateral_tolerance_m
-            and (now_sec - self.return_last_improvement_stamp) >= self.return_progress_timeout_s
+            and
+            (now_sec - self.return_last_improvement_stamp)
+            >= self.return_progress_timeout_s
+        )
+
+        # -------------------------------------------------------------
+        # 4. NUEVO: exigir convergencia también por distancia recorrida.
+        #
+        # Después de ~0.75 m ya debería existir una reducción importante
+        # del error lateral. Si todavía quedan >20 cm, reforzar el retorno.
+        # -------------------------------------------------------------
+        distance_recovery = (
+            self.return_distance_m >= 0.75
+            and error > 0.20
+        )
+
+        # Después de 1.5 m queremos estar ya muy cerca de la línea.
+        # Se mantiene recovery aunque haya pequeñas mejoras sucesivas.
+        late_return = (
+            self.return_distance_m >= 1.50
+            and error > 0.12
+        )
+
+        self.return_recovery_active = (
+            time_stalled
+            or distance_recovery
+            or late_return
         )
 
     # Calcula un punto objetivo adelantado sobre la línea de referencia para
     # realizar una reentrada diagonal y estable.
     def compute_return_target(self) -> tuple[float, float, float, float]:
-        """Return a forward target on the frozen route line.
-
-        The target is placed ahead of the orthogonal projection of the current
-        pose, so the cane converges diagonally instead of becoming parallel to
-        the line while preserving a large lateral offset.
-        """
+        """Devuelve un objetivo adelantado sobre la línea de ruta fijada.
+        
+        El objetivo se sitúa por delante de la proyección ortogonal de la pose actual, de modo que el bastón converge diagonalmente en vez de quedar paralelo a la línea conservando un gran error lateral."""
         lookahead = clamp(
             self.return_lookahead_min_m
             + self.return_lookahead_speed_gain_s * self.speed,
@@ -2164,7 +2596,7 @@ class MaplessBypassControllerNode(Node):
         candidate: ArcCandidate,
         distance: float,
     ) -> tuple[float, float, float, float]:
-        """Predict route errors at a candidate arc endpoint."""
+        """Predice los errores respecto a la ruta en el extremo de un arco candidato."""
         curvature = math.tan(candidate.steer) / max(self.wheelbase_m, 1e-3)
         if abs(curvature) < 1e-6:
             dx_body = distance
@@ -2195,6 +2627,7 @@ class MaplessBypassControllerNode(Node):
         options = self.valid_candidates() or self.fallback_candidates()
         if not options:
             self.return_path_blocked = True
+            self.return_no_immediate_convergence = True
             return self.fallback_guidance_command(self.now_seconds())
 
         prediction_distance = clamp(
@@ -2204,8 +2637,38 @@ class MaplessBypassControllerNode(Node):
             self.return_prediction_max_m,
         )
         current_abs = abs(self.lateral_error)
+
+        # select_return_candidate() también se utiliza durante
+        # PASS_ALIGN_BEFORE_RETURN. En esa fase todavía existe un error
+        # angular importante y el objetivo principal es recuperar una
+        # orientación aproximadamente paralela a la línea.
+        #
+        # Sin embargo, la alineación no debe conseguirse a costa de seguir
+        # aumentando de forma apreciable la distancia lateral respecto a la
+        # trayectoria original.
+        pass_align_mode = (
+            self.state == self.PASS_OBSTACLE
+            and self.line_valid
+            and abs(self.heading_error)
+            > self.pass_fallback_max_heading_error_rad
+            and (
+                self.obstacle_passed_by_geometry()
+                or self.side_exit_confirmed
+            )
+        )
+
+        # RETURN_LINE conserva su margen normal. Durante PASS_ALIGN se utiliza
+        # un margen mucho menor: se permite una pequeña variación necesaria
+        # para orientar el bastón, pero no una deriva lateral continuada.
+        max_lateral_growth = (
+            0.04
+            if pass_align_mode
+            else self.return_max_error_growth_m
+        )
+
         required_sign = 0
-        if current_abs > self.return_lateral_tolerance_m:
+        if (current_abs > self.return_lateral_tolerance_m
+                and abs(self.heading_error) <= self.return_heading_tolerance_rad):
             required_sign = -1 if self.lateral_error > 0.0 else 1
 
         ranked: list[tuple[float, ArcCandidate, float, float]] = []
@@ -2219,7 +2682,7 @@ class MaplessBypassControllerNode(Node):
             growth = future_abs - current_abs
             if future_abs + self.return_progress_epsilon_m < current_abs:
                 corrective_exists = True
-            if growth <= self.return_max_error_growth_m:
+            if growth <= max_lateral_growth:
                 bounded_exists = True
 
             cost = self.return_candidate_desired_weight * abs(
@@ -2237,9 +2700,9 @@ class MaplessBypassControllerNode(Node):
             cost -= self.collision_reward_weight * min(
                 candidate.collision_distance, 2.0
             )
-            if growth > self.return_max_error_growth_m:
+            if growth > max_lateral_growth:
                 cost += self.return_error_growth_penalty * (
-                    growth - self.return_max_error_growth_m
+                    growth - max_lateral_growth
                 )
             if (
                 required_sign != 0
@@ -2251,11 +2714,14 @@ class MaplessBypassControllerNode(Node):
                 cost += 3.0
             ranked.append((cost, candidate, future_lateral, future_heading))
 
-        self.return_path_blocked = not corrective_exists
+        # No confundir falta de convergencia en el horizonte con colisión.
+        # Si no hay arco válido, los fallback NO demuestran seguridad.
+        self.return_path_blocked = not any(c.valid for c in options)
+        self.return_no_immediate_convergence = not corrective_exists
         if bounded_exists:
             bounded = [
                 item for item in ranked
-                if abs(item[2]) - current_abs <= self.return_max_error_growth_m
+                if abs(item[2]) - current_abs <= max_lateral_growth
             ]
             if bounded:
                 ranked = bounded
@@ -2270,7 +2736,7 @@ class MaplessBypassControllerNode(Node):
             self.return_target_valid = False
             return 0.0
 
-        target_x, target_y, _target_theta, lookahead = (
+        target_x, target_y, _target_theta, _lookahead = (
             self.compute_return_target()
         )
         dx = target_x - self.x
@@ -2299,7 +2765,10 @@ class MaplessBypassControllerNode(Node):
         )
 
         required_sign = 0
-        if abs(self.lateral_error) > self.return_lateral_tolerance_m:
+        if (abs(self.lateral_error) > self.return_lateral_tolerance_m
+                and abs(self.heading_error) <= self.return_heading_tolerance_rad):
+            # No forzar el signo lateral mientras aún hay gran error angular:
+            # puede ser necesario orientar antes de acercarse a la línea.
             required_sign = -1 if self.lateral_error > 0.0 else 1
             if desired * required_sign < self.return_min_corrective_steer_rad:
                 desired = required_sign * max(
@@ -2310,9 +2779,9 @@ class MaplessBypassControllerNode(Node):
         desired = clamp(desired, -self.max_steer_rad, self.max_steer_rad)
         command = self.select_return_candidate(desired)
         if self.return_path_blocked:
-            # Keep moving through the safest bounded detour.  The route line and
-            # target remain alive and the controller retries convergence every
-            # cycle instead of abandoning the line or drifting indefinitely.
+            # Continuar por el desvío acotado más seguro. La línea de ruta y
+            # el objetivo se conservan; se reintenta converger en cada ciclo
+            # en vez de abandonar la línea o desviarse indefinidamente.
             command = clamp(
                 command,
                 -self.max_steer_rad,
@@ -2374,14 +2843,9 @@ class MaplessBypassControllerNode(Node):
     # Selecciona una dirección de escape cuando todos los arcos son inválidos.
     # Mantiene el lado de evasión ya comprometido salvo peligro lateral inmediato.
     def compute_emergency_escape_command(self) -> float:
-        """Choose the least-risk non-zero escape when every arc is invalid.
-
-        The manoeuvre side already committed by AVOID_OPEN/PASS_OBSTACLE is
-        preserved while the obstacle is still relevant.  A lateral sensor may
-        override that commitment only when it detects an immediate side hazard;
-        otherwise a transient all-invalid RGB-D frame must not flip the cane
-        toward the obstacle it was already bypassing.
-        """
+        """Selecciona el escape no nulo de menor riesgo cuando todos los arcos son inválidos.
+        
+        Se conserva el lado comprometido en AVOID_OPEN/PASS_OBSTACLE mientras el obstáculo siga siendo relevante. Un sensor lateral solo puede invalidar ese compromiso si detecta un peligro lateral inmediato; de otro modo, un fotograma RGB-D temporalmente sin arcos válidos no debe invertir el bastón hacia el obstáculo que ya estaba bordeando."""
         options = self.fallback_candidates()
         if not options:
             options = [
@@ -2392,8 +2856,8 @@ class MaplessBypassControllerNode(Node):
         left = self.side_left_dist if self.side_left_valid else math.inf
         right = self.side_right_dist if self.side_right_valid else math.inf
 
-        # Immediate lateral danger has highest priority.  The sign points AWAY
-        # from the close side sensor.
+        # El peligro lateral inmediato tiene la máxima prioridad. El signo apunta
+        # en sentido contrario al sensor lateral cercano.
         forced_sign = 0
         if left < self.emergency_side_hard_m and right >= self.emergency_side_hard_m:
             forced_sign = -1
@@ -2405,10 +2869,10 @@ class MaplessBypassControllerNode(Node):
             elif right + 0.04 < left:
                 forced_sign = 1
 
-        # REAL-SYSTEM FIX: once an avoidance side has been committed, an
-        # all-invalid planner frame must not arbitrarily reverse it.  PASS may
-        # release the constraint once geometry says the obstacle is already
-        # behind, because from there steering back toward the route can be valid.
+        # Corrección para el sistema real: una vez comprometido el lado de evasión,
+        # un fotograma del planificador sin arcos válidos no debe invertirlo arbitrariamente. PASS
+        # puede liberar la restricción cuando la geometría indica que el obstáculo ya está
+        # detrás, pues entonces puede ser válido girar hacia la ruta original.
         committed_sign = 0
         obstacle_still_relevant = (
             self.state == self.AVOID_OPEN
@@ -2444,8 +2908,8 @@ class MaplessBypassControllerNode(Node):
             required_sign = int(self.emergency_escape_sign)
 
         if not options:
-            # Reuse the last safe steering only if it does not violate the
-            # currently required escape side.
+            # Reutilizar la última dirección segura solo si no infringe
+            # el lado de escape exigido en ese momento.
             if abs(self.last_safe_steer) >= 0.03:
                 if required_sign == 0 or self.last_safe_steer * required_sign >= -0.015:
                     return self.last_safe_steer
@@ -2457,9 +2921,9 @@ class MaplessBypassControllerNode(Node):
                 sign = -1 if left < right else 1
             return sign * self.emergency_min_escape_steer_rad
 
-        # Prefer only candidates that respect the required side.  If no such
-        # sampled arc exists, command a bounded minimum escape on that side
-        # rather than crossing through zero and steering toward the obstacle.
+        # Preferir únicamente candidatos que respeten el lado exigido. Si no existe
+        # un arco muestreado de ese lado, ordenar un escape mínimo acotado en él
+        # en lugar de cruzar por cero y girar hacia el obstáculo.
         allowed_options = options
         if required_sign != 0:
             same_side = [
@@ -2529,7 +2993,7 @@ class MaplessBypassControllerNode(Node):
     # Selección de arcos
     # =========================================================================
     # ------------------------------------------------------------------
-    # Arc selection
+    # Selección de arcos.
     # ------------------------------------------------------------------
     def valid_candidates(self) -> list[ArcCandidate]:
         return [candidate for candidate in self.candidates if candidate.valid]
@@ -2553,18 +3017,52 @@ class MaplessBypassControllerNode(Node):
     # Calcula las puntuaciones globales izquierda/derecha combinando información
     # del planner, sensores laterales y relación con la línea de referencia.
     def side_choice_scores(self) -> tuple[float, float]:
-        if self.side_summary_fresh():
+        options = self.valid_candidates() or self.fallback_candidates()
+
+        # En una evasión ordinaria con línea válida, la ruta original tiene
+        # prioridad geométrica entre los corredores que ya son seguros.
+        #
+        # No elegimos el hueco más grande: elegimos, a cada lado, el arco
+        # seguro que menos altera la trayectoria y comparamos esos dos.
+        if self.line_valid and not self.avoidance_from_return and options:
+            left = [c for c in options if c.steer > 0.035]
+            right = [c for c in options if c.steer < -0.035]
+
+            left_cost = min(
+                (
+                    self.open_route_candidate_cost(c, 0.0)
+                    for c in left
+                ),
+                default=math.inf,
+            )
+            right_cost = min(
+                (
+                    self.open_route_candidate_cost(c, 0.0)
+                    for c in right
+                ),
+                default=math.inf,
+            )
+
+            left_score = -left_cost if math.isfinite(left_cost) else -1e9
+            right_score = -right_cost if math.isfinite(right_cost) else -1e9
+
+        elif self.side_summary_fresh():
             left_score = float(self.side_summary[0])
             right_score = float(self.side_summary[1])
         else:
-            options = self.valid_candidates() or self.fallback_candidates()
             left = [c for c in options if c.steer > 0.035]
             right = [c for c in options if c.steer < -0.035]
-            left_score = max((self.side_choice_score(c) for c in left), default=-1e9)
-            right_score = max((self.side_choice_score(c) for c in right), default=-1e9)
+            left_score = max(
+                (self.side_choice_score(c) for c in left),
+                default=-1e9,
+            )
+            right_score = max(
+                (self.side_choice_score(c) for c in right),
+                default=-1e9,
+            )
 
-        # A side sensor is not used to invent free space, but a close measured
-        # boundary is strong negative evidence for steering into that side.
+        # Un sensor lateral no se utiliza para inventar espacio libre, pero un límite
+        # cercano medido es evidencia importante en contra de girar hacia ese lado.
         if self.side_left_valid and math.isfinite(self.side_left_dist):
             if self.side_left_dist <= self.side_choice_sensor_hard_m:
                 left_score -= 12.0
@@ -2586,9 +3084,9 @@ class MaplessBypassControllerNode(Node):
                     1e-3,
                 )
 
-        # A new obstacle encountered during RETURN_LINE is a temporary detour,
-        # not a new route.  Prefer the gap that reduces |e_y|, but only when its
-        # raw corridor score is not substantially worse than the safer side.
+        # Un obstáculo nuevo durante RETURN_LINE supone un desvío temporal,
+        # no una ruta nueva. Preferir el hueco que reduzca |e_y|, pero solo si su
+        # puntuación de corredor no es sustancialmente peor que la del lado más seguro.
         if self.line_valid and self.avoidance_from_return:
             preferred_sign = 0
             if self.lateral_error > self.return_lateral_tolerance_m:
@@ -2604,7 +3102,7 @@ class MaplessBypassControllerNode(Node):
                     right_score += self.return_detour_line_bias_weight
                     left_score -= 0.35 * self.return_detour_line_bias_weight
         elif self.line_valid and abs(left_score - right_score) <= self.side_choice_line_bias_score_window:
-            # For an ordinary avoidance, the line remains only a weak tie-breaker.
+            # En una evasión ordinaria, la línea solo actúa como criterio débil de desempate.
             if self.lateral_error > self.return_lateral_tolerance_m:
                 right_score += self.side_choice_line_bias_weight
             elif self.lateral_error < -self.return_lateral_tolerance_m:
@@ -2620,8 +3118,8 @@ class MaplessBypassControllerNode(Node):
         if left_score <= -1e5 and right_score <= -1e5:
             return 0
         if abs(left_score - right_score) < self.side_choice_score_margin:
-            # Prefer the planner's best aggregate steer in a near tie; then keep
-            # the previous command sign to avoid random left/right oscillation.
+            # En un empate ajustado, preferir la mejor dirección agregada del planificador y
+            # después mantener el signo anterior para evitar oscilaciones izquierda/derecha.
             if self.side_summary_fresh():
                 left_best = float(self.side_summary[6])
                 right_best = float(self.side_summary[7])
@@ -2700,10 +3198,7 @@ class MaplessBypassControllerNode(Node):
         self.reset_side_evidence_for_current_sign(now_sec)
         self.side_switch_candidate_sign = 0
         self.side_switch_candidate_since = None
-        self.latch_haptic(
-            self.HAPTIC_LEFT if self.avoid_sign > 0 else self.HAPTIC_RIGHT,
-            0.35,
-        )
+        self.emit_navigation_event('AVOID_LEFT' if self.avoid_sign > 0 else 'AVOID_RIGHT')
         self.get_logger().warn(
             f'Avoidance side switched {old_sign:+d}->{self.avoid_sign:+d}: '
             f'left_score={left_score:.2f} right_score={right_score:.2f}'
@@ -2724,8 +3219,78 @@ class MaplessBypassControllerNode(Node):
         self.side_baseline_dist = distance if self.side_baseline_valid else math.inf
         self.front_clear_since = None
 
+    def open_route_prediction_distance(self) -> float:
+        """Distancia de anticipación usada para valorar arcos de evasión."""
+        return clamp(
+            self.open_route_prediction_min_m
+            + self.open_route_prediction_speed_gain_s * self.speed,
+            self.open_route_prediction_min_m,
+            self.open_route_prediction_max_m,
+        )
+
+    def open_route_candidate_cost(
+        self,
+        candidate: ArcCandidate,
+        desired: float = 0.0,
+    ) -> float:
+        """Coste de un arco seguro de evasión respecto a la ruta original.
+
+        La seguridad sigue estando determinada por la validez del arco del
+        planner. Entre alternativas seguras se favorece la que mantiene al
+        usuario más cerca de la línea original.
+
+        El clearance se satura: una vez existe espacio suficiente para pasar,
+        un hueco muchísimo mayor no se convierte en un objetivo de navegación.
+        """
+        prediction_distance = self.open_route_prediction_distance()
+
+        future_lateral, future_heading, _fx, _fy = (
+            self.predict_candidate_line_error(
+                candidate,
+                prediction_distance,
+            )
+        )
+
+        cost = (
+            self.open_route_lateral_weight * abs(future_lateral)
+            + self.open_route_heading_weight * abs(future_heading)
+            + self.open_route_steer_weight * abs(candidate.steer - desired)
+            + self.steer_change_weight * abs(
+                candidate.steer - self.theta_cmd
+            )
+        )
+
+        useful_clearance = min(
+            candidate.clearance,
+            self.open_useful_clearance_m,
+        )
+        useful_far = min(
+            candidate.far_clearance,
+            self.open_useful_clearance_m,
+        )
+        useful_tail = min(
+            candidate.tail_clearance,
+            self.open_useful_clearance_m,
+        )
+
+        # El espacio libre sigue siendo positivo, pero deja de acumular
+        # recompensa una vez alcanzado un margen útil.
+        cost -= self.clearance_reward_weight * useful_clearance
+        cost -= 0.35 * self.clearance_reward_weight * useful_far
+        cost -= 0.25 * self.clearance_reward_weight * useful_tail
+        cost -= self.observed_reward_weight * candidate.observed_ratio
+        cost -= self.collision_reward_weight * min(
+            candidate.collision_distance,
+            self.open_useful_clearance_m,
+        )
+
+        if not candidate.valid:
+            cost += 3.0
+
+        return cost
+
     def select_open_candidate(self, desired: float, emergency: bool = False) -> float:
-        """Select an opening arc without allowing an unnecessary hard turn."""
+        """Selecciona un arco de apertura sin permitir un giro pronunciado innecesario."""
         options = self.valid_candidates() or self.fallback_candidates()
         if not options:
             return self.fallback_guidance_command(self.now_seconds())
@@ -2750,6 +3315,20 @@ class MaplessBypassControllerNode(Node):
             and not self.is_steering_toward_object(candidate.steer)
         ]
         if bounded:
+            # Cuando existe una línea de referencia, no buscamos el hueco
+            # lateral más grande. Entre los arcos que el planner considera
+            # seguros y compatibles con el lado elegido, escogemos el que
+            # produce menor desviación futura respecto a la ruta original.
+            if self.line_valid:
+                best = min(
+                    bounded,
+                    key=lambda candidate: self.open_route_candidate_cost(
+                        candidate,
+                        desired,
+                    ),
+                )
+                return self.remember_safe_steer(best.steer)
+
             original_candidates = self.candidates
             try:
                 self.candidates = bounded
@@ -2838,7 +3417,7 @@ class MaplessBypassControllerNode(Node):
     # Funciones auxiliares de estado
     # =========================================================================
     # ------------------------------------------------------------------
-    # State helpers
+    # Funciones auxiliares de estado.
     # ------------------------------------------------------------------
     def distance_from_state_start(self) -> float:
         return math.hypot(self.x - self.state_start_x, self.y - self.state_start_y)
@@ -2967,6 +3546,12 @@ class MaplessBypassControllerNode(Node):
             self.get_logger().info(
                 f'State: {old_state} -> {new_state}'
             )
+            # Las cancelaciones viajan por el mismo topic que los eventos de
+            # navegación para conservar su orden. No son órdenes de actuador.
+            if new_state == self.MANUAL_TURN:
+                self.emit_navigation_event('CANCEL_NAVIGATION')
+            elif old_state == self.AVOID_OPEN:
+                self.emit_navigation_event('CANCEL_TURN')
 
         self.state = new_state
         self.state_start_time = now_sec
@@ -2989,6 +3574,9 @@ class MaplessBypassControllerNode(Node):
             self.return_best_abs_error = abs(self.lateral_error)
             self.return_last_improvement_stamp = now_sec
             self.return_path_blocked = False
+            self.return_no_immediate_convergence = False
+            self.return_distance_m = 0.0
+            self.return_last_pose_for_distance = (self.x, self.y)
             self.return_recovery_active = False
 
     # Devuelve el control al usuario y registra la causa REAL que ha provocado
@@ -3010,6 +3598,8 @@ class MaplessBypassControllerNode(Node):
                 str(reason),
             )
 
+        if previous != self.USER_GUIDED:
+            self.emit_navigation_event('CANCEL_NAVIGATION')
         self.state = self.USER_GUIDED
         self.state_start_time = now_sec
         self.state_start_x = self.x
@@ -3059,7 +3649,7 @@ class MaplessBypassControllerNode(Node):
 
         self.autonomous_turn_guard_active = True
         self.set_warning('AUTONOMOUS_TURN_LIMIT_USER_REDUCE_SPEED')
-        self.latch_haptic(self.HAPTIC_DANGER, 0.35)
+        self.mark_safety_event('DANGER')
         unwind_sign = -1 if deviation > 0.0 else 1
 
         options = self.valid_candidates() or self.fallback_candidates()
@@ -3087,7 +3677,7 @@ class MaplessBypassControllerNode(Node):
         if abs_deviation >= self.autonomous_turn_hard_limit_rad:
             if unwind_options:
                 return unwind_command
-            # With no safe unwind arc, centre rather than increasing the U-turn.
+            # Si no existe un arco seguro para deshacer el giro, centrar en vez de aumentarlo.
             return 0.0
 
         span = max(
@@ -3102,9 +3692,9 @@ class MaplessBypassControllerNode(Node):
         )
         if front_too_close and unwind_options:
             return unwind_command
-        # Progressively replace any command that increases the autonomous turn
-        # with a verified arc that unwinds it. If no unwind arc is currently
-        # observed, centre the steering rather than continuing toward a U-turn.
+        # Sustituir progresivamente las órdenes que aumentan el giro autónomo
+        # por un arco verificado que lo reduzca. Si no se observa uno,
+        # centrar la dirección en lugar de continuar hacia un giro en U.
         return (1.0 - ratio) * target + ratio * unwind_command
 
     def publish_geometry_debug(self) -> None:
@@ -3163,18 +3753,21 @@ class MaplessBypassControllerNode(Node):
         return current + clamp(filtered - current, -max_change, max_change)
 
     # =========================================================================
-    # Háptica y avisos de seguridad
+    # Eventos de navegación y avisos de seguridad
     # =========================================================================
     # ------------------------------------------------------------------
-    # Haptics and warnings
+    # Eventos de navegación y advertencias.
     # ------------------------------------------------------------------
-    # Mantiene un patrón háptico activo durante un intervalo mínimo.
-    def latch_haptic(self, pattern: int, duration_s: float) -> None:
-        self.haptic_latch_pattern = int(pattern)
-        self.haptic_latch_until = self.now_seconds() + duration_s
+    # Eventos semánticos y avisos de seguridad (sin temporización háptica).
+    def emit_navigation_event(self, event: str) -> None:
+        # La navegación comunica hechos, nunca códigos ni tiempos de vibración.
+        self.navigation_event_pub.publish(String(data=event))
 
-    def current_haptic(self, now_sec: float) -> int:
-        return self.haptic_latch_pattern if now_sec <= self.haptic_latch_until else self.HAPTIC_NONE
+    def mark_safety_event(self, event: str) -> None:
+        # Prioridad semántica explícita: peligro antes que localización degradada.
+        if event == 'DANGER' or not self.safety_event:
+            self.safety_event = event
+
 
     # Activa un aviso de seguridad y registra su causa.
     def set_warning(self, reason: str) -> None:
@@ -3194,24 +3787,6 @@ class MaplessBypassControllerNode(Node):
             self.get_logger().info('Safety warning cleared.')
         self.last_warning_reason = self.warning_reason
 
-    def report_haptic_change(self, pattern: int) -> None:
-        if int(pattern) == int(self.last_haptic_reported):
-            return
-        names = {
-            self.HAPTIC_NONE: 'NONE',
-            self.HAPTIC_LEFT: 'TURN_LEFT',
-            self.HAPTIC_RIGHT: 'TURN_RIGHT',
-            self.HAPTIC_SLOW: 'REDUCE_SPEED',
-            self.HAPTIC_DANGER: 'DANGER_REDUCE_SPEED',
-            self.HAPTIC_RETURN_COMPLETE: 'ASSISTANCE_COMPLETE',
-            self.HAPTIC_LOCALIZATION_LOST: 'LOCALIZATION_LOST_REACTIVE_GUIDANCE',
-        }
-        name = names.get(int(pattern), f'UNKNOWN_{int(pattern)}')
-        if int(pattern) == self.HAPTIC_NONE:
-            self.get_logger().info('HAPTIC_SIM: NONE')
-        else:
-            self.get_logger().warn(f'HAPTIC_SIM: {name}')
-        self.last_haptic_reported = int(pattern)
 
     # Conversión del reloj ROS a segundos en coma flotante.
     def now_seconds(self) -> float:
@@ -3232,8 +3807,8 @@ def main(args=None) -> None:
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     except RuntimeError as exc:
-        # rclpy/Jazzy may raise this exact pybind error while a subscription is
-        # being torn down after SIGINT.  Other RuntimeError instances propagate.
+        # rclpy/Jazzy puede producir este error de pybind al destruir una suscripción
+        # tras SIGINT. Las demás excepciones RuntimeError se propagan.
         if 'Unable to convert call argument' not in str(exc):
             raise
     finally:

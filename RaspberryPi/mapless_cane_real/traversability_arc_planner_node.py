@@ -90,11 +90,11 @@ class TraversabilityArcPlannerNode(Node):
         # Geometría de montaje de la cámara
         # ------------------------------------------------------------------
         # Posición y orientación de la RealSense respecto a base_footprint.
-        # Camera mount in base_footprint. Positive pitch looks downward.
-        self.declare_parameter('camera_height_m', 0.58)
-        self.declare_parameter('camera_x_m', 0.18)
+        # Montaje de cámara en base_footprint. Una inclinación positiva apunta hacia abajo.
+        self.declare_parameter('camera_height_m', 0.136)
+        self.declare_parameter('camera_x_m', 0.172)
         self.declare_parameter('camera_y_m', 0.0)
-        self.declare_parameter('camera_pitch_down_rad', 0.18)
+        self.declare_parameter('camera_pitch_down_rad', 0.0)
         self.declare_parameter('camera_yaw_offset_rad', 0.0)
 
         # ------------------------------------------------------------------
@@ -102,7 +102,7 @@ class TraversabilityArcPlannerNode(Node):
         # ------------------------------------------------------------------
         # Define el muestreo de la imagen, el rango útil de profundidad y los
         # criterios verticales para distinguir suelo, observación y obstáculos.
-        # Depth and local grid.
+        # Profundidad y rejilla local.
         self.declare_parameter('depth_stride', 4)
         self.declare_parameter('min_depth_m', 0.20)
         self.declare_parameter('max_depth_m', 5.0)
@@ -122,12 +122,12 @@ class TraversabilityArcPlannerNode(Node):
         # ------------------------------------------------------------------
         # Cada ángulo de dirección genera una curvatura distinta siguiendo una
         # aproximación de modelo bicicleta.
-        # Robot model and arc sampling.
-        self.declare_parameter('wheelbase_m', 0.55)
+        # Modelo del robot y muestreo de arcos.
+        self.declare_parameter('wheelbase_m', 0.275)
         self.declare_parameter('robot_width_m', 0.48)
         self.declare_parameter('safety_margin_m', 0.16)
         self.declare_parameter('speed_margin_gain_s', 0.08)
-        self.declare_parameter('max_steer_rad', 0.48)
+        self.declare_parameter('max_steer_rad', 0.50)
         self.declare_parameter('num_steering_candidates', 21)
         self.declare_parameter('arc_sample_step_m', 0.06)
         self.declare_parameter('min_horizon_m', 1.10)
@@ -143,7 +143,7 @@ class TraversabilityArcPlannerNode(Node):
         # Espacio desconocido y soporte de suelo
         # ------------------------------------------------------------------
         # Un arco puede invalidarse si atraviesa zonas insuficientemente observadas.
-        # Unknown-space and ground support.
+        # Espacio desconocido y soporte del suelo.
         self.declare_parameter('min_observed_ratio', 0.36)
         self.declare_parameter('near_observed_distance_m', 1.0)
         self.declare_parameter('enable_ground_support_check', False)
@@ -154,7 +154,7 @@ class TraversabilityArcPlannerNode(Node):
         # ------------------------------------------------------------------
         # Conserva durante pocos segundos los obstáculos en /local_odom para evitar
         # que desaparezcan en cuanto salen del campo de visión frontal.
-        # Short-lived obstacle memory. This is a few-second local cache, not SLAM.
+        # Memoria temporal de obstáculos: caché local de pocos segundos, no SLAM.
         self.declare_parameter('enable_obstacle_memory', True)
         self.declare_parameter('obstacle_memory_time_s', 4.0)
         self.declare_parameter('obstacle_memory_resolution_m', 0.08)
@@ -165,7 +165,7 @@ class TraversabilityArcPlannerNode(Node):
         # Seguimiento del obstáculo frontal
         # ------------------------------------------------------------------
         # Identifica el obstáculo actual más próximo que invade el corredor del robot.
-        # Nearest blocking obstacle track.
+        # Seguimiento del obstáculo bloqueante más cercano.
         self.declare_parameter('track_corridor_extra_m', 0.22)
         self.declare_parameter('track_search_extra_m', 0.45)
         self.declare_parameter('track_min_component_cells', 3)
@@ -176,13 +176,13 @@ class TraversabilityArcPlannerNode(Node):
         # Puntuación de candidatos
         # ------------------------------------------------------------------
         # Cada arco se valora según clearance, cobertura observada y penalización
-        # por magnitud de giro.
-        # Scores.
+        # por magnitud de giro. #REVISAR VALORES
+        # Puntuaciones.
         self.declare_parameter('clearance_score_weight', 1.0)
         self.declare_parameter('observed_score_weight', 0.55)
         self.declare_parameter('steer_penalty_weight', 0.18)
-        # Side selection must prefer the genuinely wider corridor, not merely
-        # the single arc whose nearest point happens to be clear.
+        # La selección de lado debe priorizar el pasillo que sea verdaderamente más ancho, no simplemente
+        # aquel único arco cuyo punto más cercano resulte estar despejado.
         self.declare_parameter('side_choice_far_start_m', 0.48)
         self.declare_parameter('side_choice_tail_fraction', 0.30)
         self.declare_parameter('side_summary_top_k', 3)
@@ -279,9 +279,10 @@ class TraversabilityArcPlannerNode(Node):
 
         # Diccionario de memoria: cada celda en /local_odom almacena el instante
         # en el que fue observada por última vez.
-        # Local-odom voxel cell -> last seen time.
+        # Celda de memoria en local_odom → instante de última observación.
         self.obstacle_memory: dict[tuple[int, int], float] = {}
         self.last_debug_time = self.get_clock().now()
+        self._straight_diag = None
 
         # Suscripciones a cámara, profundidad, odometría y estado de confianza.
         self.create_subscription(CameraInfo, self.camera_info_topic, self.camera_info_callback, qos_profile_sensor_data)
@@ -290,6 +291,7 @@ class TraversabilityArcPlannerNode(Node):
         self.create_subscription(Bool, '/local_odom_valid', self.odom_valid_callback, 10)
         self.create_subscription(Float64, '/local_odom_confidence', self.odom_confidence_callback, 10)
         self.create_subscription(Bool, '/planner/clear_obstacle_memory', self.clear_memory_callback, 10)
+        self.create_subscription(Bool, '/local_odom_reset_event', self.odom_reset_callback, 10)
 
         # Publicadores de arcos candidatos, distancia de colisión, mejor dirección,
         # emergencia, resumen lateral, obstáculo seguido y depuración visual.
@@ -348,6 +350,14 @@ class TraversabilityArcPlannerNode(Node):
             f'Obstacle memory cleared on controller request ({count} cells).'
         )
 
+    def odom_reset_callback(self, msg: Bool) -> None:
+        if msg.data:
+            self.obstacle_memory.clear()
+            self.have_odom = False
+            self.odom_valid = False
+            self.speed_samples.clear()
+            self.speed_mps = 0.0
+
     # Almacena la última imagen de profundidad y su marca temporal.
     def depth_callback(self, msg: Image) -> None:
         self.latest_depth = msg
@@ -395,8 +405,8 @@ class TraversabilityArcPlannerNode(Node):
             self.max_horizon_m,
         )
 
-        # Track the nearest current component before memory is injected. This
-        # prevents an old wall cell from becoming the locked obstacle identity.
+        # Seguir el componente actual más cercano antes de incorporar la memoria. Esto
+        # evita que una celda antigua de pared se convierta en el obstáculo bloqueado.
         track = self.find_front_obstacle_track(current_obstacle, trigger_distance)
         self.publish_track(track)
 
@@ -429,12 +439,41 @@ class TraversabilityArcPlannerNode(Node):
         # Se selecciona el arco válido con mayor puntuación. Si ninguno es válido,
         # se conserva igualmente el menos desfavorable para gestión de emergencia.
         valid_candidates = [candidate for candidate in candidates if candidate[1] > 0.5]
+
+        if not valid_candidates and self._straight_diag is not None:
+            diag = self._straight_diag
+
+            samples_text = ', '.join(
+                f'{sample_s:.2f}:{clearance_value:.2f}'
+                for sample_s, clearance_value in zip(
+                    diag['samples_s'],
+                    diag['clearance'],
+                )
+            )
+
+            observed_text = ', '.join(
+                f'{sample_s:.2f}:{observed_value:.0f}'
+                for sample_s, observed_value in zip(
+                    diag['samples_s'],
+                    diag['observed'],
+                )
+            )
+
+            self.get_logger().warn(
+                'ZERO_VALID_DIAG | '
+                f'v={diag["speed"]:.2f} '
+                f'required={diag["required_clearance"]:.3f} '
+                f'first_collision_idx={diag["first_collision_index"]} '
+                f'first_collision_s={diag["first_collision_s"]:.2f} | '
+                f'clearance[s:c]=[{samples_text}] | '
+                f'observed[s:o]=[{observed_text}]'
+            )
         if valid_candidates:
             best = max(valid_candidates, key=lambda candidate: candidate[5])
             best_valid = True
         else:
-            # Even when none is fully valid, report the arc with the greatest
-            # collision distance instead of blindly returning the straight arc.
+            # Incluso cuando ninguno sea plenamente válido, informa del arco con la mayor
+            # distancia de colisión en lugar de devolver, sin más, el arco recto.
             best = max(
                 candidates,
                 key=lambda candidate: (
@@ -482,12 +521,12 @@ class TraversabilityArcPlannerNode(Node):
         candidates: list[Tuple[float, float, float, float, float, float, float, float]],
         best_steer: float,
     ) -> None:
-        """Publish a top-down image of the exact local grid used by the planner."""
+        """Publica una imagen cenital de la rejilla local exacta utilizada por el planificador."""
         nx, ny = obstacle.shape
         canvas = np.zeros((nx, ny, 3), dtype=np.uint8)
-        canvas[:, :] = (35, 35, 35)              # unknown
-        canvas[observed > 0] = (65, 95, 65)      # observed free / support
-        canvas[obstacle > 0] = (25, 25, 230)     # obstacle (BGR)
+        canvas[:, :] = (35, 35, 35)              # desconocido
+        canvas[observed > 0] = (65, 95, 65)      # libre observado o con soporte
+        canvas[obstacle > 0] = (25, 25, 230)     # obstáculo (BGR)
 
         # Clearance mínimo exigido: mitad del ancho, margen de seguridad y término
         # adicional dependiente de la velocidad.
@@ -528,7 +567,7 @@ class TraversabilityArcPlannerNode(Node):
             cv2.polylines(canvas, [np.asarray(points, dtype=np.int32)], False, color,
                           2 if is_best else 1, cv2.LINE_AA)
 
-        # The array's x axis is rows; flip it so forward appears upward.
+        # El eje x de la matriz corresponde a las filas; si se invierten, la parte frontal queda orientada hacia arriba.
         view = cv2.flip(canvas, 0)
         view = cv2.resize(
             view,
@@ -556,7 +595,7 @@ class TraversabilityArcPlannerNode(Node):
     # Reconstrucción 3D y generación de máscaras
     # =========================================================================
     # ------------------------------------------------------------------
-    # Point cloud and masks
+    # Nube de puntos y máscaras.
     # ------------------------------------------------------------------
     # Reconstruye puntos 3D métricos usando los parámetros intrínsecos y los
     # transforma desde el frame óptico de la cámara a base_footprint.
@@ -661,7 +700,7 @@ class TraversabilityArcPlannerNode(Node):
     # Memoria local y seguimiento de obstáculos
     # =========================================================================
     # ------------------------------------------------------------------
-    # Short-lived memory and track
+    # Memoria temporal y seguimiento.
     # ------------------------------------------------------------------
     # La memoria solo se utiliza si la odometría local es válida y fiable.
     def memory_usable(self) -> bool:
@@ -686,7 +725,7 @@ class TraversabilityArcPlannerNode(Node):
         ]
         if obstacle_points.size == 0:
             return
-        # Subsample to keep CPU and memory bounded.
+        # Submuestrear para limitar el uso de CPU y memoria.
         obstacle_points = obstacle_points[::2]
         ct, st = math.cos(self.odom_yaw), math.sin(self.odom_yaw)
         x_local = self.odom_x + ct * obstacle_points[:, 0] - st * obstacle_points[:, 1]
@@ -741,9 +780,9 @@ class TraversabilityArcPlannerNode(Node):
     ) -> Optional[tuple[float, float, float, float]]:
         if not self.memory_usable():
             return None
-        # Merge sparse depth cells only for component extraction.
+        # Fusionar celdas de profundidad dispersas solo para la extracción de componentes.
         merged = cv2.dilate(obstacle, np.ones((3, 3), dtype=np.uint8), iterations=1)
-        count, labels, stats, centroids = cv2.connectedComponentsWithStats(merged, connectivity=8)
+        count, _labels, stats, centroids = cv2.connectedComponentsWithStats(merged, connectivity=8)
         corridor_half = 0.5 * self.robot_width_m + self.safety_margin_m + self.track_corridor_extra_m
         best = None
         best_min_x = math.inf
@@ -792,7 +831,7 @@ class TraversabilityArcPlannerNode(Node):
     # Evaluación geométrica de arcos
     # =========================================================================
     # ------------------------------------------------------------------
-    # Arc evaluation
+    # Evaluación de arcos.
     # ------------------------------------------------------------------
     # Evalúa una trayectoria curva concreta comprobando clearance, colisión,
     # cobertura observada, espacio libre lejano y soporte de suelo opcional.
@@ -842,6 +881,29 @@ class TraversabilityArcPlannerNode(Node):
         )
         collision_indices = np.flatnonzero(clearance < required_clearance)
         collision_distance = float(sample_s[int(collision_indices[0])]) if collision_indices.size else float(horizon)
+
+        # Diagnóstico del arco recto cuando aparece una colisión muy temprana.
+        # No modifica la lógica del planner.
+        if abs(steer) < 1e-6:
+            first_collision_index = (
+                int(collision_indices[0])
+                if collision_indices.size
+                else -1
+            )
+
+            self._straight_diag = {
+                'required_clearance': float(required_clearance),
+                'first_collision_index': first_collision_index,
+                'first_collision_s': (
+                    float(sample_s[first_collision_index])
+                    if first_collision_index >= 0
+                    else float('inf')
+                ),
+                'samples_s': sample_s[:8].copy(),
+                'clearance': clearance[:8].copy(),
+                'observed': observed[:8].copy(),
+                'speed': float(self.speed_mps),
+            }
         min_clearance = float(np.min(clearance)) if clearance.size else 0.0
         observed_ratio = float(np.mean(observed)) if observed.size else 0.0
         ground_ratio = float(np.mean(ground)) if ground.size else 0.0
@@ -893,9 +955,9 @@ class TraversabilityArcPlannerNode(Node):
         self,
         candidates: list[Tuple[float, float, float, float, float, float, float, float]],
     ) -> tuple[float, float, float, float, float, float, float, float, float, float]:
-        """Aggregate both sides so the controller can compare gap width.
+        """Agrega ambos lados para que el controlador pueda comparar el ancho del espacio.
 
-        Returns:
+        Devuelve:
           left_score, right_score, left_far, right_far, left_tail, right_tail,
           left_best_steer, right_best_steer, left_viable_fraction,
           right_viable_fraction.
@@ -912,6 +974,8 @@ class TraversabilityArcPlannerNode(Node):
             if not pool:
                 return -1e6, 0.0, 0.0, float(side[0][0]), 0.0
 
+            #ara determinar si cada arco puede recorrerse con seguridad se 
+            # establece una separación mínima requerida respecto a los obstáculos:
             def quality(c):
                 return (
                     1.45 * min(c[6], 1.5)
@@ -972,8 +1036,8 @@ def main(args=None) -> None:
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     except RuntimeError as exc:
-        # rclpy/Jazzy may raise this exact pybind error while a subscription is
-        # being torn down after SIGINT.  Other RuntimeError instances propagate.
+        # rclpy/Jazzy puede producir este error de pybind al destruir una suscripción
+        # tras SIGINT. Las demás excepciones RuntimeError se propagan.
         if 'Unable to convert call argument' not in str(exc):
             raise
     finally:
